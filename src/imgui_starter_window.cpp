@@ -12,6 +12,9 @@
 // All our headers combined
 #include "imgui4xp.h"
 #include "imgui_internal.h"
+#if defined(IMGEE_VERSION)
+#include "contrib/imgee_demo.h"
+#endif
 
 // Image processing (for reading "imgui_demo.jpg")
 #define STB_IMAGE_IMPLEMENTATION
@@ -877,13 +880,13 @@ void ImguiWidget::buildInterface() {
 
     if (tree_open) {
         ImGui::TextMD("# ImGee UX Showcase");
-        ImGui::TextMD("Turnkey **ImGee v1.1.0** extensions (`#include \"ImgWindow/contrib/imgee.h\"` or `#include \"ImgWindow/contrib.h\"`) for modern cockpit plugins:");
+        ImGui::TextMD("Turnkey **ImGee v1.6.0** extensions (`#include \"ImgWindow/contrib/imgee.h\"` or `#include \"ImgWindow/contrib.h\"`) for modern cockpit plugins:");
         
         ImGui::Bullet();
         ImGui::TextMD("**Semantic Markdown:** `# H1`, `## H2`, `**bold**`, `*italic*`, and `monospace`.");
         
         ImGui::Bullet();
-        ImGui::TextMD("**Interactive Tags:** <pill color=#2ecc71>ONLINE</pill>  <pill color=#e74c3c>WARNING</pill>  <badge>v2.5.0</badge>  <kbd>Alt</kbd>+<kbd>Click</kbd>");
+        ImGui::TextMD("**Interactive Tags:** <pill color=#2ecc71>ONLINE</pill>  <pill color=#e74c3c>WARNING</pill>  <badge>v2.6.0</badge>  <key white black>Shift+:up-arrow:</key>");
         
         ImGui::Bullet();
         ImGui::TextMD("**Stationary TimedTooltips:** Polite, zero-jitter hover tooltips with dwell timeouts.");
@@ -1833,10 +1836,215 @@ void ImGeeShowcaseWidget::SaveNote(const std::string& path) {
     }
 }
 
+// MARK: - Shared Canonical ImGee Window Chrome Helpers (Row 1 + Opaque Neutral Backdrop + Pop-In/Cursor Vector Buttons)
+
+static void DrawNeutralOpaqueBackdrop()
+{
+    const ImVec2 winPos = ImGui::GetWindowPos();
+    const ImVec2 winSz  = ImGui::GetWindowSize();
+    if (winSz.x <= 0.0f || winSz.y <= 0.0f) return;
+    const ImVec4& winBg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+    const float bgLuma  = 0.299f * winBg.x + 0.587f * winBg.y + 0.114f * winBg.z;
+    const ImU32 neutralU32 = (bgLuma >= 0.5f)
+        ? IM_COL32(236, 238, 242, 255)   // Neutral light paper (Paper Light / ImGui Light)
+        : IM_COL32(36, 38, 42, 255);     // Neutral X-Plane dark slate (dark themes)
+    ImGui::GetBackgroundDrawList()->AddRectFilled(
+        winPos,
+        ImVec2(winPos.x + winSz.x, winPos.y + winSz.y),
+        neutralU32,
+        ImGui::GetStyle().WindowRounding);
+}
+
+static float RenderCanonicalRow1Bar(ImgWindow* win,
+                                    const char* idPrefix,
+                                    const char* title,
+                                    float padX,
+                                    bool isSelfResizable2D,
+                                    bool inVR,
+                                    bool showClose,
+                                    bool showPopOut,
+                                    bool dynCursor,
+                                    bool& outCloseClicked,
+                                    bool& outPopOutClicked)
+{
+    outCloseClicked  = false;
+    outPopOutClicked = false;
+
+    ImGui::SetWindowFontScale(1.0f);
+
+    const ImGuiStyle& style  = ImGui::GetStyle();
+    const ImVec2      winPos = ImGui::GetWindowPos();
+    const ImVec2      winSz  = ImGui::GetWindowSize();
+    ImDrawList*       dl     = ImGui::GetWindowDrawList();
+
+    const ImVec4 winBg     = style.Colors[ImGuiCol_WindowBg];
+    const bool   isLightBg = (winBg.x * 0.299f + winBg.y * 0.587f + winBg.z * 0.114f) > 0.55f;
+
+    // Start at y = 8 on SelfDecoratedResizable 2D windows so y = 0..5 stays reserved for
+    // X-Plane's top self-resize grab strip; compact 20px bar height matches ImgDocWindow & FWL Row 1.
+    const float topBarY    = isSelfResizable2D ? 8.0f : (std::max)(6.0f, style.WindowPadding.y * 0.75f);
+    const float barItemH   = 20.0f;
+    const float closeW     = 22.0f;
+    const bool  drawPopOut = showPopOut && !inVR;
+    const float leftBtnsW  = showClose ? closeW : 0.0f;
+    const float popW       = drawPopOut ? 22.0f : 0.0f;
+
+    ImGui::PushID(idPrefix);
+
+    // 1. Far-left [X] Close button (rendered in both 2D in-sim and VR)
+    if (showClose) {
+        ImGui::SetCursorPos(ImVec2(padX, topBarY));
+        ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.55f) : ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.80f, 0.24f, 0.24f, 0.92f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.65f, 0.16f, 0.16f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 1.0f));
+        const bool closeClicked = ImGui::Button("##row1_close", ImVec2(closeW, barItemH));
+        const bool closeHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        const ImVec2 cMin = ImGui::GetItemRectMin();
+        const ImVec2 cMax = ImGui::GetItemRectMax();
+        const ImU32  cCol = closeHovered ? IM_COL32(255, 255, 255, 255) : ImGui::GetColorU32(ImGuiCol_Text);
+        ImGui::DocViewerDetail::DrawToolbarGlyph(
+            dl,
+            ImVec2(0.5f * (cMin.x + cMax.x), 0.5f * (cMin.y + cMax.y)),
+            ImGui::GetFontSize() * 0.82f,
+            cCol,
+            ImGui::DocViewerDetail::ToolbarGlyph_Close);
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(3);
+        if (closeHovered && dynCursor) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
+        ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), closeHovered, "Close window.");
+        if (closeClicked) {
+            outCloseClicked = true;
+        }
+    }
+
+    // 2. Far-right [Pop-Out] button (2D in-sim only -- hidden in VR)
+    if (drawPopOut) {
+        const float popX = (std::max)(padX + leftBtnsW + 24.0f, winSz.x - padX - popW);
+        ImGui::SetCursorPos(ImVec2(popX, topBarY));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+        const bool popClicked = ImGui::Button("##row1_popout", ImVec2(popW, barItemH));
+        const bool popHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        const ImVec2 pMin = ImGui::GetItemRectMin();
+        const ImVec2 pMax = ImGui::GetItemRectMax();
+        const ImU32  pCol = popHovered ? IM_COL32(255, 255, 255, 255) : ImGui::GetColorU32(ImGuiCol_Text);
+        ImGui::DocViewerDetail::DrawToolbarGlyph(
+            dl,
+            ImVec2(0.5f * (pMin.x + pMax.x), 0.5f * (pMin.y + pMax.y)),
+            ImGui::GetFontSize() * 0.88f,
+            pCol,
+            ImGui::DocViewerDetail::ToolbarGlyph_PopOut);
+        ImGui::PopStyleVar();
+        if (popHovered && dynCursor) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
+        ImGui::TimedTooltip::TextMDProxy(
+            ImGui::GetItemID(),
+            popHovered,
+            "**Pop Out Window**\n\nDetach this window into an independent desktop OS window.");
+        if (popClicked) {
+            outPopOutClicked = true;
+        }
+    }
+
+    // 3. Full-width subtle drag strip + centered Monospace Title
+    const int dragL = static_cast<int>(padX + (showClose ? (leftBtnsW + 6.0f) : 0.0f));
+    const int dragR = static_cast<int>((std::max)(
+        static_cast<float>(dragL + 24),
+        winSz.x - padX - (drawPopOut ? (popW + 6.0f) : 0.0f)));
+    const int dragT = static_cast<int>(topBarY);
+    const int dragB = static_cast<int>(topBarY + barItemH);
+
+    if (win) {
+        if (!inVR) {
+            win->SetWindowDragArea(dragL, dragT, dragR, dragB);
+        } else {
+            win->ClearWindowDragArea();
+        }
+    }
+
+    const ImVec2 stripMin(winPos.x + static_cast<float>(dragL), winPos.y + topBarY);
+    const ImVec2 stripMax(winPos.x + static_cast<float>(dragR), winPos.y + topBarY + barItemH);
+    const bool isMoving    = win ? win->IsWindowMoving() : false;
+    const bool dragHovered = !inVR && ImGui::IsMouseHoveringRect(stripMin, stripMax) && !isMoving;
+    const bool dragActive  = !inVR && isMoving;
+
+    const ImU32 trackCol = isLightBg
+        ? ((dragHovered || dragActive) ? IM_COL32(0, 0, 0, 26) : IM_COL32(0, 0, 0, 12))
+        : ((dragHovered || dragActive) ? IM_COL32(255, 255, 255, 18) : IM_COL32(255, 255, 255, 7));
+    dl->AddRectFilled(stripMin, stripMax, trackCol, 3.0f);
+
+    if (title && title[0] != '\0') {
+        bool pushedMono = false;
+        if (ImFont* monoFont = ImGui::GetFont(ImGui::ImFontRole::Monospace)) {
+            ImGui::PushFont(monoFont);
+            pushedMono = true;
+        }
+        ImFont* drawFont = ImGui::GetFont();
+        const float fSz  = ImGui::GetFontSize();
+        const ImVec2 tSz = drawFont ? drawFont->CalcTextSizeA(fSz, FLT_MAX, 0.0f, title)
+                                    : ImGui::CalcTextSize(title);
+        const float midX = 0.5f * (stripMin.x + stripMax.x);
+        const float midY = 0.5f * (stripMin.y + stripMax.y);
+        const float tx   = (std::max)(stripMin.x + 8.0f, std::floor(midX - 0.5f * tSz.x));
+        const float ty   = std::floor(midY - 0.5f * tSz.y);
+        const ImVec4 textCol4 = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        const ImU32  tCol = ImGui::GetColorU32(ImVec4(
+            textCol4.x, textCol4.y, textCol4.z,
+            dragActive ? 0.96f : (dragHovered ? 0.92f : 0.85f)));
+        dl->PushClipRect(stripMin, stripMax, true);
+        dl->AddText(drawFont, fSz, ImVec2(tx, ty), tCol, title);
+        dl->PopClipRect();
+        if (pushedMono) {
+            ImGui::PopFont();
+        }
+    }
+
+    if ((dragHovered || dragActive) && dynCursor) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    }
+    if (!inVR) {
+        ImGui::TimedTooltip::TextMDProxy(
+            ImGui::GetID("##row1_drag_bar"),
+            dragHovered,
+            "**Window Drag Bar**\n\nLeft-drag here (or right-drag anywhere inside the window) to move it.");
+    }
+
+    ImGui::PopID();
+    return topBarY + barItemH + 6.0f;
+}
+
+static bool DrawPopInVectorButton(const char* id, float width, float height, bool dynCursor)
+{
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+    const bool clicked = ImGui::Button(id, ImVec2(width, height));
+    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    const ImVec2 bMin = ImGui::GetItemRectMin();
+    const ImVec2 bMax = ImGui::GetItemRectMax();
+    const ImU32 glyphCol = hovered ? IM_COL32(255, 255, 255, 255) : ImGui::GetColorU32(ImGuiCol_Text);
+    ImGui::DocViewerDetail::DrawToolbarGlyph(
+        ImGui::GetWindowDrawList(),
+        ImVec2(0.5f * (bMin.x + bMax.x), 0.5f * (bMin.y + bMax.y)),
+        ImGui::GetFontSize() * 0.88f,
+        glyphCol,
+        ImGui::DocViewerDetail::ToolbarGlyph_PopIn);
+    ImGui::PopStyleVar();
+    if (hovered && dynCursor) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    }
+    ImGui::TimedTooltip::TextMDProxy(
+        ImGui::GetItemID(),
+        hovered,
+        "**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
+    return clicked;
+}
+
 ImGeeShowcaseWidget::ImGeeShowcaseWidget(int width, int height,
                                          XPLMWindowDecoration decoration,
                                          XPLMWindowLayer layer) :
-    ImgWindow(WindowGeometry::Centered(width, height), decoration, layer, true /* cursors */)
+    ImgWindow(WindowGeometry::Centered(width, height, decoration), decoration, layer, true /* cursors */)
 {
     mIsGlassHUD = false;
     if (IsSelfDecorated())
@@ -1844,11 +2052,10 @@ ImGeeShowcaseWidget::ImGeeShowcaseWidget(int width, int height,
         ImGuiStyle& style = ImGui::GetStyle();
         style.WindowBorderSize = 1.0f;
         style.WindowRounding   = 6.0f;
-        // Drag area centered on top grip handle (120px wide, 16px high)
-        SetWindowDragArea(width / 2 - 60, 0, width / 2 + 60, 16);
+        SetWindowDragArea(44, 8, (std::max)(68, width - 44), 28);
     }
 
-    // Create flight loop for dynamic decoration swap
+    // Create flight loop for deferred window positioning / decoration transitions
     XPLMCreateFlightLoop_t flDef = {
         sizeof(flDef),
         xplm_FlightLoop_Phase_BeforeFlightModel,
@@ -1857,9 +2064,10 @@ ImGeeShowcaseWidget::ImGeeShowcaseWidget(int width, int height,
     };
     flId = XPLMCreateFlightLoop(&flDef);
 
-    SetWindowTitle("ImGee UX Toolkit Showcase");
-    SetWindowResizingLimits(340, 320, 2560, 1440);
-    SetUnscaledChrome(0, 80);
+    SetWindowTitle("ImGee Modern Sim UX Toolkit");
+    SetWindowResizingLimits(520, 360, 2560, 1440);
+    SetBaselineWindowSize(width, height);
+    SetUnscaledChrome(0, 116);
     // Pre-load default note from disk if available
     std::string default_note = "./Resources/plugins/imgui4xp/notes/flight_briefing.md";
     if (!LoadTextFile(default_note, scratchpadText)) {
@@ -1934,7 +2142,9 @@ float ImGeeShowcaseWidget::cbFlightLoop(float, float, int, void* inRefcon)
 
         auto new_wnd = std::make_shared<ImGeeShowcaseWidget>(width, height, new_dec, xplm_WindowLayerFloatingWindows);
         new_wnd->SetWindowGeometry(left, top, right, bottom);
-        new_wnd->mWindowOpacity = wnd.mWindowOpacity;
+        new_wnd->mGlassOpacity = wnd.mGlassOpacity;
+        new_wnd->mOpaqueSaturation = wnd.mOpaqueSaturation;
+        new_wnd->mIsGlassHUD = wnd.mIsGlassHUD;
         new_wnd->_fontAdjust = wnd._fontAdjust;
         new_wnd->_lastZoom = wnd._lastZoom;
         new_wnd->_simBaselineRect = wnd._simBaselineRect;
@@ -2012,8 +2222,8 @@ float ImGeeShowcaseWidget::cbFlightLoop(float, float, int, void* inRefcon)
                 int base_w = 0, base_h = 0;
                 wnd.GetBaselineWindowSize(base_w, base_h);
                 if (base_w <= 0 || base_h <= 0) {
-                    base_w = 680;
-                    base_h = 596;
+                    base_w = 780;
+                    base_h = 610;
                 }
                 int target_w = base_w, target_h = base_h;
                 ImgWindow::ConvertSizeForScale(base_w, base_h, 1.0f, wnd._fontAdjust,
@@ -2109,7 +2319,7 @@ void ShowImGeeShowcaseWindow()
 {
     ImGuiContext* prevContext = ImGui::GetCurrentContext();
     if (!s_pShowcaseWidget) {
-        s_pShowcaseWidget = std::make_shared<ImGeeShowcaseWidget>(680, 596);
+        s_pShowcaseWidget = std::make_shared<ImGeeShowcaseWidget>(780, 610);
         gWndList.push_back(s_pShowcaseWidget);
     }
     s_pShowcaseWidget->SetVisible(true);
@@ -2128,62 +2338,8 @@ void ImGeeShowcaseWidget::buildInterface()
     }
 #endif
 
-    // Modern Avionics Glass Top Grip Handle
-    const bool bShowcaseGlassHUD = (mIsGlassHUD || IsSelfDecorated());
-    if (bShowcaseGlassHUD && !IsPoppedOut()) {
-        float avail_w = ImGui::GetWindowWidth();
-        int center_local = int(avail_w * 0.5f);
-        // Calculate responsive title and zoom suite layout boundaries to protect controls
-        const char* t_plain = (avail_w > 540.0f) ? "ImGee Modern Sim UX Toolkit"
-                            : (avail_w > 400.0f) ? "ImGee Showcase"
-                            : "ImGee";
-        const float t_w = Font9 ? Font9->CalcTextSizeA(Font9->LegacySize, FLT_MAX, -1.0f, t_plain).x : 315.0f;
-        const float m_offset = ImGui::GetStyle().WindowPadding.x + t_w + ImGui::GetStyle().ItemSpacing.x;
-        const float fixed_w = 175.0f + (IsSelfDecorated() ? 30.0f : 0.0f) + ((vr_is_enabled && !IsInVR()) ? 28.0f : 0.0f);
-        const float r_margin = ImGui::GetStyle().WindowPadding.x + 8.0f;
-        const float avail_suite = ImMax(fixed_w + 90.0f, avail_w - m_offset - r_margin);
-        const float s_w = ImClamp(avail_suite - fixed_w, 80.0f, 130.0f);
-        const float tgt_offset = avail_w - (fixed_w + s_w) - r_margin;
-        const float suite_start = ImMax(m_offset, tgt_offset);
-        // Expand grab region to double width (120px) while strictly guarding zoom controls
-        int drag_left = std::max(center_local - 60, int(m_offset + 2.0f));
-        int drag_right = std::min(center_local + 60, int(suite_start - 2.0f));
-        if (drag_right > drag_left) {
-            SetWindowDragArea(drag_left, 0, drag_right, 16);
-        } else {
-            // Horizontal space between title and buttons is constrained; provide a compact 30px grab area centered at center_local
-            drag_left = std::max(0, center_local - 15);
-            drag_right = center_local + 15;
-            SetWindowDragArea(drag_left, 0, drag_right, 16);
-        }
-        ImDrawList* draw_list = ImGui::GetWindowDrawList();
-        ImVec2 win_pos = ImGui::GetWindowPos();
-        float center_x = win_pos.x + avail_w * 0.5f;
-        float grip_w = 48.0f; // horizontal line bar stays as it was
-        float grip_y = win_pos.y + 6.0f;
-        draw_list->AddRectFilled(ImVec2(center_x - grip_w * 0.5f, grip_y),
-                                 ImVec2(center_x + grip_w * 0.5f, grip_y + 4.0f),
-                                 IM_COL32(255, 255, 255, 100), 2.0f);
-        // Faux Grip Bar hover & right-drag discovery affordance matching active drag area
-        float hover_min_x = win_pos.x + float(drag_left);
-        float hover_max_x = win_pos.x + float(drag_right);
-        ImVec2 grip_min(hover_min_x, win_pos.y);
-        ImVec2 grip_max(hover_max_x, win_pos.y + 16.0f);
-        bool is_hovered = ImGui::IsMouseHoveringRect(grip_min, grip_max) && !IsWindowMoving();
-        if (is_hovered || IsWindowMoving()) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-        }
-        ImGui::TimedTooltip::TextMDProxy("##ShowcaseFauxGripDragHandle", is_hovered,
-            "**Window Drag Handle** (Glass HUD)\n"
-            "• Left-drag here to reposition window.\n"
-            "• *ProTip:* You can **right-drag anywhere** inside the window to move it!"
-        );
-    } else if (IsPoppedOut()) {
-        ClearWindowDragArea();
-    }
-
     // Update transient notification timer
-    float dt = ImGui::GetIO().DeltaTime;
+    const float dt = ImGui::GetIO().DeltaTime;
     if (noteStatusTimer > 0.0f) {
         noteStatusTimer -= dt;
         if (noteStatusTimer <= 0.0f) {
@@ -2191,54 +2347,126 @@ void ImGeeShowcaseWidget::buildInterface()
         }
     }
 
-    // Initialize or restore active theme on window creation / decoration swap
-    static int s_currentTheme = 0; // 0 = Charcoal (Default), 1 = Rusty, 2 = Stock Dark, 3 = Classic, 4 = Light
-    static ImGuiContext* s_lastThemeContext = nullptr;
-    if (s_lastThemeContext != ImGui::GetCurrentContext()) {
-        s_lastThemeContext = ImGui::GetCurrentContext();
-        switch (s_currentTheme) {
-            case 0: ImGui::ApplyDefaultTheme(); break;
-            case 1: ImGui::StyleColorsRusty(); break;
-            case 2: ImGui::StyleColorsDark(); break;
-            case 3: ImGui::StyleColorsClassic(); break;
-            case 4: ImGui::StyleColorsLight(); break;
-            default: break;
-        }
-        if (IsSelfDecorated()) {
-            ImGuiStyle& st = ImGui::GetStyle();
-            st.Colors[ImGuiCol_WindowBg].w = mIsGlassHUD ? mWindowOpacity : 1.0f;
-            st.Colors[ImGuiCol_Border].w   = mIsGlassHUD ? std::min(1.0f, mWindowOpacity * 0.8f + 0.2f) : 0.85f;
+    const bool isPoppedOut          = IsPoppedOut();
+    const bool isInVr               = IsInVR();
+    const bool isSelfDecor          = IsSelfDecorated();
+    const bool isSelfResizable2D    = IsInsideSim() && (GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
+    const bool supportsTransparency = isSelfDecor && !isPoppedOut;
+    bool       effectiveGlass       = supportsTransparency && mIsGlassHUD;
+
+    auto applyBackdropStyle = [&](bool liveGlass) {
+        ImGuiStyle& st = ImGui::GetStyle();
+        const float activeAlpha = liveGlass ? mGlassOpacity : mOpaqueSaturation;
+        st.Colors[ImGuiCol_WindowBg].w = activeAlpha;
+        st.Colors[ImGuiCol_Border].w   = liveGlass ? (std::min)(1.0f, mGlassOpacity * 0.8f + 0.2f) : 0.85f;
+        if (isSelfDecor) {
             st.WindowBorderSize = 1.0f;
             st.WindowRounding   = 6.0f;
         }
+    };
+
+    // Initialize or restore active theme on window creation / decoration swap
+    static int s_currentTheme = 0; // 0 = Charcoal (Default), 1 = Rusty, 2 = ImGui Dark, 3 = ImGui Classic, 4 = Paper Light
+    static ImGuiContext* s_lastThemeContext = nullptr;
+    auto applyThemePreset = [&](int themeIdx) {
+        switch (themeIdx) {
+            case 0: ImGui::StyleColorsCharcoal(); break;
+            case 1: ImGui::StyleColorsRusty(); break;
+            case 2: ImGui::StyleColorsDark(); break;
+            case 3: ImGui::StyleColorsClassic(); break;
+            case 4: ImGui::StyleColorsPaperLight(); break;
+            default: ImGui::StyleColorsCharcoal(); break;
+        }
+        applyBackdropStyle(effectiveGlass);
+    };
+
+    bool backdropNeedsSync = false;
+    if (!mEffectiveGlassInit) {
+        mEffectiveGlassInit = true;
+        mWasEffectiveGlass  = effectiveGlass;
+        backdropNeedsSync   = true;
+    } else if (mWasEffectiveGlass != effectiveGlass) {
+        if (!mWasEffectiveGlass && effectiveGlass) {
+            // Transitioned into live Glass translucency (Glass OFF->ON or Pop-Out -> Pop-In):
+            // clamp glass opacity into [85%..95%] for immediate cockpit readability.
+            mGlassOpacity = ImClamp(mGlassOpacity, 0.85f, 0.95f);
+        }
+        mWasEffectiveGlass = effectiveGlass;
+        backdropNeedsSync  = true;
     }
 
-    // 1. Container / Window Chrome: Baseline 1.0x scale (rock-solid, non-twitching controls)
+    if (s_lastThemeContext != ImGui::GetCurrentContext()) {
+        s_lastThemeContext = ImGui::GetCurrentContext();
+        applyThemePreset(s_currentTheme);
+        backdropNeedsSync = false;
+    } else if (backdropNeedsSync) {
+        applyBackdropStyle(effectiveGlass);
+    }
+
+    // ABC-style 100% Opaque Neutral Backdrop when Glass is OFF or Popped Out ("Saturation" mode)
+    if (!effectiveGlass) {
+        DrawNeutralOpaqueBackdrop();
+    }
+
+    // 1. Canonical full-width Row-1 title/drag bar when self-decorated and not popped out
+    //    (both 2D in-sim and VR; native OS titlebar owns Row 1 when popped out).
+    ImGui::SetWindowFontScale(1.0f);
+    const ImGuiStyle& outerStyle  = ImGui::GetStyle();
+    const bool showCanonicalRow1  = isSelfDecor && !isPoppedOut;
+    const float padX              = isSelfResizable2D ? 16.0f : (std::max)(8.0f, outerStyle.WindowPadding.x);
+    const float padBot            = isSelfResizable2D ? 16.0f : outerStyle.WindowPadding.y;
+
+    float contentTopY = outerStyle.WindowPadding.y;
+    if (showCanonicalRow1) {
+        bool row1CloseClicked  = false;
+        bool row1PopOutClicked = false;
+        contentTopY = RenderCanonicalRow1Bar(
+            this, "sc_row1", "ImGee Modern Sim UX Toolkit",
+            padX, isSelfResizable2D, isInVr,
+            true /* showClose */, true /* showPopOut */,
+            GetImgCursorHandling() && ImGui::GetDynamicCursorsEnabled(),
+            row1CloseClicked, row1PopOutClicked);
+        if (row1CloseClicked) {
+            SetVisible(false);
+            UpdateMenuCheckmarks();
+        }
+        if (row1PopOutClicked) {
+            GetWindowGeometry(mSavedSimLeft, mSavedSimTop, mSavedSimRight, mSavedSimBottom);
+            mSavedSimZoom = _fontAdjust;
+            mHasSavedSimGeometry = true;
+            nextWinPosMode = xplm_WindowPopOut;
+            XPLMScheduleFlightLoop(flId, -1.0f, 1);
+        }
+    } else {
+        ClearWindowDragArea();
+    }
+
+    // Inset inner body cleanly below Row 1 and clear of X-Plane's 15px self-resize borders
+    const ImVec2 outerWinSz = ImGui::GetWindowSize();
+    ImGui::SetCursorPos(ImVec2(padX, contentTopY));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
+    ImGui::BeginChild(
+        "##ShowcaseInner",
+        ImVec2((std::max)(64.0f, outerWinSz.x - padX * 2.0f),
+               (std::max)(64.0f, outerWinSz.y - contentTopY - padBot)),
+        ImGuiChildFlags_None,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+
+    // 2. Row 2: Fixed 1.0x Chrome -- Left-Aligned Zoom Suite + Right-Aligned Theme / Glass / Opacity-Saturation / Utility
     ImGui::SetWindowFontScale(1.0f);
 
-    // Title on left (responsive title length prevents right-clipping on compact zoom)
-    const char* title_md = (ImGui::GetWindowWidth() > 540.0f) ? "# ImGee Modern Sim UX Toolkit"
-                         : (ImGui::GetWindowWidth() > 400.0f) ? "# ImGee Showcase"
-                         : "# ImGee";
-    const char* title_plain = (ImGui::GetWindowWidth() > 540.0f) ? "ImGee Modern Sim UX Toolkit"
-                            : (ImGui::GetWindowWidth() > 400.0f) ? "ImGee Showcase"
-                            : "ImGee";
-    ImGui::TextMD(title_md);
+    auto scheduleDebouncedZoom = [&](float old_z) {
+        if (!mZoomCommitPending) {
+            mZoomCommitFrom = old_z;
+        }
+        mZoomCommitPending = true;
+        mZoomCommitTimer   = 0.50f;
+    };
 
-    // Steppers + Slider + Reset + Fit + Cursor suite (responsive width in chrome)
-    const float title_w = Font9 ? Font9->CalcTextSizeA(Font9->LegacySize, FLT_MAX, -1.0f, title_plain).x : 315.0f;
-    const float min_offset = ImGui::GetStyle().WindowPadding.x + title_w + ImGui::GetStyle().ItemSpacing.x;
-    const float fixed_controls_w = 175.0f + (IsSelfDecorated() ? 30.0f : 0.0f) + ((vr_is_enabled && !IsInVR()) ? 28.0f : 0.0f);
-    ImGuiWindow* cur_win = ImGui::GetCurrentWindow();
-    const float scrollbar_pad = (cur_win && cur_win->ScrollbarY) ? cur_win->ScrollbarSizes.x : 0.0f;
-    const float right_margin = ImGui::GetStyle().WindowPadding.x + scrollbar_pad;
-    const float avail_for_suite = ImMax(fixed_controls_w + 90.0f, ImGui::GetWindowWidth() - min_offset - right_margin);
-    const float slider_w = ImClamp(avail_for_suite - fixed_controls_w, 80.0f, 130.0f);
-    const float zoom_suite_w = fixed_controls_w + slider_w;
-    const float target_offset = ImGui::GetWindowWidth() - zoom_suite_w - right_margin;
-    ImGui::SameLine(ImMax(min_offset, target_offset));
-
-    // [-] Stepper: repeating button with (n % 4 == 0) gating (hold to step smoothly)
+    // Left Cluster: [-] [Zoom 100%] [+] [Reset] [Fit] (0.0px drift near Top-Left anchor)
     ImGui::PushButtonRepeat(true);
     bool dec_clicked = ImGui::Button("-##zoom_dec", ImVec2(22.0f, 0.0f));
     ImGui::PopButtonRepeat();
@@ -2246,7 +2474,6 @@ void ImGeeShowcaseWidget::buildInterface()
     if (!dec_clicked && dec_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         dec_clicked = true;
     }
-
     if (dec_clicked) {
         bool is_initial = ImGui::IsItemActivated() || ImGui::IsMouseClicked(0);
         bool allow_step = false;
@@ -2263,44 +2490,47 @@ void ImGeeShowcaseWidget::buildInterface()
             float old_z = _fontAdjust;
             _fontAdjust = ImMax(0.50f, _fontAdjust - 0.05f);
             if (std::abs(_fontAdjust - old_z) > 0.001f) {
-                ApplyZoomTransition(old_z, _fontAdjust);
+                scheduleDebouncedZoom(old_z);
             }
         }
     }
     if (dec_hovered) {
-        ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), dec_hovered, "Zoom Out (-5%%)\n\n*Click or hold down to step smoothly*");
+        if (GetImgCursorHandling() && ImGui::GetDynamicCursorsEnabled()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), dec_hovered, "Zoom Out (-5%%)\n\n*Click or hold down to step smoothly; window resizes after 0.5s pause.*");
     }
 
     ImGui::SameLine(0.0f, 3.0f);
 
-    // Track slider: Range 50% to 200%, 1.67x wider (150px) for spacious text and thumb breathing room
+    // Track slider: Range 50% to 200%
     float pre_slider_zoom = _fontAdjust;
     float pct = _fontAdjust * 100.0f;
-    ImGui::SetNextItemWidth(slider_w);
+    ImGui::SetNextItemWidth(92.0f);
     if (ImGui::SliderFloat("##zoom_slider", &pct, 50.0f, 200.0f, "Zoom %.0f%%")) {
         _fontAdjust = pct / 100.0f;
     }
+    const bool slider_dragging = ImGui::IsItemActive();
     if (ImGui::IsItemActivated()) {
-        _sliderStartZoom = pre_slider_zoom;
+        _sliderStartZoom = mZoomCommitPending ? mZoomCommitFrom : pre_slider_zoom;
+        mZoomCommitPending = false;
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) {
+        mZoomCommitPending = false;
         if (std::abs(_fontAdjust - _sliderStartZoom) > 0.001f) {
             ApplyZoomTransition(_sliderStartZoom, _fontAdjust);
             _sliderStartZoom = _fontAdjust;
         }
     }
-    // Sensitive mouse wheel (2% per click on macOS instead of chunky 5%+)
     float wheel_old = _fontAdjust;
     if (ImGui::AdjustItemOnMouseWheel(&_fontAdjust, 0.50f, 2.00f, 0.02f)) {
         if (std::abs(_fontAdjust - wheel_old) > 0.001f) {
-            ApplyZoomTransition(wheel_old, _fontAdjust);
+            scheduleDebouncedZoom(wheel_old);
         }
     }
-    ImGui::TimedTooltip::MD::Text("Interactive UI Zoom: roll mouse wheel (2%%) or drag thumb.\n\n*Window resizes proportionally to match.*");
+    ImGui::TimedTooltip::MD::Text("Interactive UI Zoom: roll mouse wheel (2%%) or drag thumb.\n\n*Slider release resizes immediately; wheel & steppers resize after a 0.5s pause.*");
 
     ImGui::SameLine(0.0f, 3.0f);
 
-    // [+] Stepper: repeating button with (n % 4 == 0) gating (hold to step smoothly)
+    // [+] Stepper
     ImGui::PushButtonRepeat(true);
     bool inc_clicked = ImGui::Button("+##zoom_inc", ImVec2(22.0f, 0.0f));
     ImGui::PopButtonRepeat();
@@ -2308,7 +2538,6 @@ void ImGeeShowcaseWidget::buildInterface()
     if (!inc_clicked && inc_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         inc_clicked = true;
     }
-
     if (inc_clicked) {
         bool is_initial = ImGui::IsItemActivated() || ImGui::IsMouseClicked(0);
         bool allow_step = false;
@@ -2325,17 +2554,18 @@ void ImGeeShowcaseWidget::buildInterface()
             float old_z = _fontAdjust;
             _fontAdjust = ImMin(2.00f, _fontAdjust + 0.05f);
             if (std::abs(_fontAdjust - old_z) > 0.001f) {
-                ApplyZoomTransition(old_z, _fontAdjust);
+                scheduleDebouncedZoom(old_z);
             }
         }
     }
     if (inc_hovered) {
-        ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), inc_hovered, "Zoom In (+5%%)\n\n*Click or hold down to step smoothly*");
+        if (GetImgCursorHandling() && ImGui::GetDynamicCursorsEnabled()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), inc_hovered, "Zoom In (+5%%)\n\n*Click or hold down to step smoothly; window resizes after 0.5s pause.*");
     }
 
     ImGui::SameLine(0.0f, 3.0f);
 
-    // Vector Reset button with 1-click A/B toggle memory to prior zoom and geometry
+    // Vector Reset button with 1-click A/B toggle memory to prior zoom and geometry (0.50s debounced)
     bool is_modified = std::abs(_fontAdjust - 1.0f) > 0.001f;
     bool can_restore = !is_modified && std::abs(_lastZoom - 1.0f) > 0.001f;
     bool rst_clicked = ImGui::ResetButton("##zoom_reset", is_modified, 0.0f, false, nullptr, can_restore);
@@ -2346,21 +2576,13 @@ void ImGeeShowcaseWidget::buildInterface()
     if (rst_clicked) {
         float old_z = _fontAdjust;
         if (is_modified) {
-            // State A -> Reset to 100% baseline:
-            // Snapshot active zoomed geometry so 1-click toggle can restore it with 100% fidelity
             CaptureCurrentWindowRect(ActivePriorZoomRect());
             _lastZoom = _fontAdjust;
             _fontAdjust = 1.0f;
-            ApplyZoomTransition(old_z, 1.0f);
+            scheduleDebouncedZoom(old_z);
         } else if (can_restore) {
-            // State B -> 1-click Toggle back to prior zoom:
             _fontAdjust = _lastZoom;
-            const WindowRectSnapshot& prior = ActivePriorZoomRect();
-            if (prior.valid) {
-                RestoreWindowRect(prior);
-            } else {
-                ScaleWindowGeometry(1.0f, _fontAdjust);
-            }
+            scheduleDebouncedZoom(old_z);
         }
     }
     if (rst_hovered) {
@@ -2375,186 +2597,202 @@ void ImGeeShowcaseWidget::buildInterface()
 
     // Proportional Window Scaling: Fit window dimensions to baseline at current zoom level
     ImGui::SameLine(0.0f, 3.0f);
-    if (ToolbarButton("Fit##fit_window", nullptr, ImVec2(32.0f, 0.0f))) {
+    if (ToolbarButton("Fit##fit_window", nullptr, ImVec2(30.0f, 0.0f))) {
+        mZoomCommitPending = false;
         ResizeToScale(_fontAdjust);
     }
     bool fit_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     if (fit_hovered) {
-        ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), fit_hovered, "**Fit Window to Baseline**\n\nResets window to default 680x596 baseline proportions scaled to current zoom (%d%%) anchored to top-left.", (int)std::round(_fontAdjust * 100.0f));
-    }
-    // Cursor Handling Toggle Button (separated by 8px gap)
-    ImGui::SameLine(0.0f, 8.0f);
-    bool imgui_cursors = GetImgCursorHandling();
-    if (ToolbarButton(imgui_cursors ? ICON_FA_MOUSE_POINTER "##cursor_toggle" : ICON_FA_MOUSE "##cursor_toggle", nullptr, ImVec2(24.0f, 0.0f))) {
-        SetImgCursorHandling(!imgui_cursors);
-    }
-    bool cur_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-    if (cur_hovered) {
-        ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), cur_hovered, imgui_cursors
-            ? "**ImGui Dynamic Cursors:** <pill color=#2ecc71>ACTIVE</pill>\n\nClick to switch to standard X-Plane hardware cursor."
-            : "**ImGui Dynamic Cursors:** <pill color=#7f8c8d>DISABLED</pill>\n\nClick to enable ImGui contextual mouse cursors (hand, resize, text).");
+        int bw = 780, bh = 610;
+        GetBaselineWindowSize(bw, bh);
+        ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), fit_hovered,
+            "**Fit Window to Baseline**\n\nResets window to default %dx%d baseline proportions scaled to current zoom (%d%%) anchored to top-left.",
+            bw, bh, (int)std::round(_fontAdjust * 100.0f));
     }
 
-    // Window Mode Buttons (Pop-out into OS window / Pop back into simulator)
-    if (IsPoppedOut() || IsInVR()) {
-        ImGui::SameLine(0.0f, 4.0f);
-        if (ToolbarButton(ICON_FA_WINDOW_MAXIMIZE "##sc_popin", "Move back into X-Plane", ImVec2(24.0f, 0.0f))) {
-            nextWinPosMode = xplm_WindowPositionFree;
-            XPLMScheduleFlightLoop(flId, -1.0, 1);
-        }
-    } else {
-        ImGui::SameLine(0.0f, 4.0f);
-        if (ToolbarButton(ICON_FA_WINDOW_RESTORE "##sc_popout", "Pop out into separate OS desktop window", ImVec2(24.0f, 0.0f))) {
-            GetWindowGeometry(mSavedSimLeft, mSavedSimTop, mSavedSimRight, mSavedSimBottom);
-            mSavedSimZoom = _fontAdjust;
-            mHasSavedSimGeometry = true;
-            nextWinPosMode = xplm_WindowPopOut;
-            XPLMScheduleFlightLoop(flId, -1.0, 1);
-        }
-    }
-    if (vr_is_enabled && !IsInVR()) {
-        ImGui::SameLine(0.0f, 4.0f);
-        if (ToolbarButton(ICON_FA_EXTERNAL_LINK_SQUARE_ALT "##sc_vr", "Move into VR", ImVec2(24.0f, 0.0f))) {
-            nextWinPosMode = xplm_WindowVR;
-            XPLMScheduleFlightLoop(flId, -1.0, 1);
+    // Commit debounced window resize after 0.50s pause
+    if (mZoomCommitPending && !slider_dragging) {
+        mZoomCommitTimer -= dt;
+        if (mZoomCommitTimer <= 0.0f) {
+            mZoomCommitPending = false;
+            if (std::abs(_fontAdjust - mZoomCommitFrom) > 0.001f) {
+                if (std::abs(_fontAdjust - _lastZoom) < 0.001f &&
+                    std::abs(mZoomCommitFrom - 1.0f) < 0.001f &&
+                    ActivePriorZoomRect().valid) {
+                    RestoreWindowRect(ActivePriorZoomRect());
+                } else {
+                    ApplyZoomTransition(mZoomCommitFrom, _fontAdjust);
+                }
+            }
         }
     }
 
-    if (IsSelfDecorated()) {
-        ImGui::SameLine(0.0f, 6.0f);
-        if (ToolbarButton(ICON_FA_WINDOW_CLOSE "##sc_close", "Close showcase window", ImVec2(24.0f, 0.0f))) {
-            SetVisible(false);
-            UpdateMenuCheckmarks();
-        }
-    }
-
-    // 2. Inner Content Canvas: Apply dynamic _fontAdjust to Row 2, tabs, and interactive controls
-    ImGui::SetWindowFontScale(_fontAdjust);
-
-    // Row 2: Cockpit Environment & Theme Controls (scales smoothly with window zoom ratio)
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("ImGee UX Toolkit Reference:");
-    if (ImGui::IsItemHovered()) {
-        ImGui::TimedTooltip::MD::Text("Dedicated showcase for tactile controls, dials, continuous opacity, and CommonMark.");
-    }
-
-    bool is_sc_trans = mIsGlassHUD;
-    bool is_sc_popped = IsPoppedOut();
-    const char* sc_toggle_name = is_sc_popped ? "Custom##sc_trans" : "Transparent##sc_trans";
-    const char* sc_slider_label = is_sc_popped ? "Saturation:" : "Opacity:";
-    const float sc_toggle_w = CalcToggleButtonWidth(sc_toggle_name);
-    const float opac_lbl_w = ImGui::CalcTextSize(sc_slider_label).x;
-    const float theme_lbl_w = ImGui::CalcTextSize("Theme:").x;
-    const float theme_combo_w = 135.0f * _fontAdjust;
-    const float theme_section_w = theme_lbl_w + 4.0f * _fontAdjust + theme_combo_w;
-    const float section_gap = 10.0f * _fontAdjust;
-
-    // When transparent/custom, Opacity/Saturation appears to the LEFT of the toggle;
-    // this keeps toggle and Theme completely invariant (zero shift when toggling!)
-    const float opac_slider_w = 80.0f * _fontAdjust;
-    const float opac_section_w = is_sc_trans ? (opac_lbl_w + 4.0f * _fontAdjust + opac_slider_w + section_gap) : 0.0f;
-    const float r2_suite_w = opac_section_w + sc_toggle_w + section_gap + theme_section_w;
-
-    const float min_r2_offset = ImGui::GetCursorPosX() + ImGui::GetStyle().ItemSpacing.x;
-    const float r2_target_offset = ImGui::GetWindowWidth() - r2_suite_w - right_margin;
-    ImGui::SameLine(ImMax(min_r2_offset, r2_target_offset));
-
-    // 1. Opacity / Saturation Slider
-    if (is_sc_trans) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(sc_slider_label);
-        ImGui::SameLine(0.0f, 4.0f);
-        ImGui::SetNextItemWidth(opac_slider_w);
-        if (ImGui::PercentSliderWithReset(is_sc_popped ? "##ShowcaseSaturation" : "##ShowcaseOpacity", &mWindowOpacity, 0.80f, 0.10f, 1.00f, "%.0f%%")) {
-            ImGuiStyle& st = ImGui::GetStyle();
-            st.Colors[ImGuiCol_WindowBg].w = mWindowOpacity;
-            st.Colors[ImGuiCol_Border].w = std::min(1.0f, mWindowOpacity * 0.8f + 0.2f);
-        }
-        char sc_opac_tip[256];
-        if (is_sc_popped) {
-            std::snprintf(sc_opac_tip, sizeof(sc_opac_tip),
-                "**Desktop Window Background Saturation**:\n"
-                "Drag or mouse-wheel to tune custom background contrast.\n"
-                "Current: **%.0f%%** | Click :reset: to restore factory 80%%.",
-                mWindowOpacity * 100.0f);
-        } else {
-            std::snprintf(sc_opac_tip, sizeof(sc_opac_tip),
-                "**Continuous Backdrop Opacity**:\n"
-                "Drag or mouse-wheel to seamlessly tune glass transparency over the 3D cockpit.\n"
-                "Current: **%.0f%%** | Click :reset: to restore factory 80%% glass.",
-                mWindowOpacity * 100.0f);
-        }
-        ImGui::TimedTooltip::MD::Text("%s", sc_opac_tip);
-
-        ImGui::SameLine(0.0f, section_gap);
-    }
-
-    // 2. Transparent / Custom HUD Toggle (rock-solid invariant position!)
-    const char* sc_off_tip = is_sc_popped
-        ? "Custom Opacity: <pill color=#7f8c8d>OFF</pill> <pill color=#1a252f fg=#555555>ON</pill>\n\nSolid 100% opaque theme backdrop.\nClick to enable continuous saturation controls."
-        : "Transparent HUD: <pill color=#7f8c8d>OFF</pill> <pill color=#1a252f fg=#555555>ON</pill>\n\nSolid 100% opaque theme backdrop.\nClick to enable translucent Glass HUD (preserves active tab & edits).";
-    const char* sc_on_tip = is_sc_popped
-        ? "Custom Opacity: <pill color=#1a252f fg=#555555>OFF</pill> <pill color=#2ecc71>ON</pill>\n\nContinuous background saturation controls active.\nClick to restore solid 100% opaque backdrop."
-        : "Transparent HUD: <pill color=#1a252f fg=#555555>OFF</pill> <pill color=#2ecc71>ON</pill>\n\nTranslucent Glass HUD with continuous opacity controls.\nClick to restore solid 100% opaque backdrop.";
-
-    if (ImGui::ToggleButton(sc_toggle_name, &mIsGlassHUD, sc_off_tip, sc_on_tip))
+    // Right Cluster: [Theme:] [Glass] [Opacity / Saturation] [Cursor] [VR?] [Pop-In?]
     {
-        ImGuiStyle& st = ImGui::GetStyle();
-        st.Colors[ImGuiCol_WindowBg].w = mIsGlassHUD ? mWindowOpacity : 1.0f;
-        st.Colors[ImGuiCol_Border].w   = mIsGlassHUD ? std::min(1.0f, mWindowOpacity * 0.8f + 0.2f) : 0.85f;
+        const ImGuiStyle& r2Style = ImGui::GetStyle();
+        const bool showVrBtn      = vr_is_enabled && !isInVr;
+        const bool showPopInBtn   = isPoppedOut && !isInVr;
+        const float theme_lbl_w   = ImGui::CalcTextSize("Theme:").x;
+        const float theme_combo_w = 106.0f;
+        const float glass_w       = CalcToggleButtonWidth("Glass##sc_glass");
+        const char* slider_lbl    = effectiveGlass ? "Opacity" : "Saturation";
+        const float slider_lbl_w  = ImGui::CalcTextSize(slider_lbl).x;
+        const float slider_tot_w  = 76.0f + r2Style.ItemInnerSpacing.x + slider_lbl_w;
+        const float util_btns_w   = 8.0f + 24.0f + (showVrBtn ? 28.0f : 0.0f) + (showPopInBtn ? 28.0f : 0.0f);
+        const float right_group_w = theme_lbl_w + 4.0f + theme_combo_w + 10.0f + glass_w + 6.0f + slider_tot_w + util_btns_w;
+
+        const float prev_right_x   = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+        const float min_right_x    = prev_right_x + 10.0f;
+        const float target_right_x = ImGui::GetWindowWidth() - right_group_w;
+        ImGui::SameLine((std::max)(min_right_x, target_right_x));
+
+        // 1. Theme Picker (full-contrast label, matches imgee_demo.h & ImgDocWindow)
+        static const char* const theme_names[] = {
+            "Charcoal",
+            "Rusty",
+            "ImGui Dark",
+            "ImGui Classic",
+            "Paper Light"
+        };
+        static const char* const theme_tips[] = {
+            "**Charcoal (Default)**\nSleek modern slate/graphite flight deck palette.",
+            "**Rusty (Aviation)**\nWarm aviation bronze & terracotta palette (ABC classic).",
+            "**ImGui Dark**\nStock ImGui dark gray color scheme.",
+            "**ImGui Classic**\nLegacy ImGui purplish-blue color scheme.",
+            "**Paper Light**\nHigh-contrast warm paper daytime color scheme."
+        };
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Theme:");
+        ImGui::SameLine(0.0f, 4.0f);
+        ImGui::SetNextItemWidth(theme_combo_w);
+        if (ImGui::MouseWheelCombo("##ThemePicker", &s_currentTheme, theme_names, IM_ARRAYSIZE(theme_names), -1, true /* wrap */, theme_tips)) {
+            applyThemePreset(s_currentTheme);
+        }
+        ImGui::TimedTooltip::MD::Text(
+            "**ImGee Theme Presets** (Click dropdown or roll mouse wheel):\n"
+            "• **Charcoal**: Sleek modern slate/graphite flight deck palette (default).\n"
+            "• **Rusty**: Warm aviation bronze & terracotta palette (ABC classic).\n"
+            "• **ImGui Dark / Classic / Paper Light**: Standard and daytime schemes.");
+
+        // 2. Glass Toggle (forced OFF + disabled when popped out; preserves mIsGlassHUD underneath)
+        ImGui::SameLine(0.0f, 10.0f);
+        bool glass_display = effectiveGlass;
+        const char* glass_off_tip =
+            "**Glass Backdrop:** <pill color=#7f8c8d>OFF</pill> <pill color=#1a252f fg=#555555>ON</pill>\n\n"
+            "Solid 100%% opaque neutral backdrop (**Saturation** tunes theme tint intensity with 0%% see-through).\n"
+            "Click to enable translucent Glass HUD over the 3D cockpit.";
+        const char* glass_on_tip =
+            "**Glass Backdrop:** <pill color=#1a252f fg=#555555>OFF</pill> <pill color=#2ecc71>ON</pill>\n\n"
+            "Live translucent Glass HUD (**Opacity** tunes transparency; entering Glass clamps into 85%%-95%%).\n"
+            "Click to restore solid 100%% opaque backdrop.";
+        if (!supportsTransparency) {
+            ImGui::BeginDisabled(true);
+        }
+        if (ImGui::ToggleButton("Glass##sc_glass", &glass_display, supportsTransparency ? glass_off_tip : nullptr, supportsTransparency ? glass_on_tip : nullptr)) {
+            if (supportsTransparency) {
+                mIsGlassHUD = glass_display;
+                effectiveGlass = supportsTransparency && mIsGlassHUD;
+                if (effectiveGlass) {
+                    mGlassOpacity = ImClamp(mGlassOpacity, 0.85f, 0.95f);
+                }
+                mWasEffectiveGlass = effectiveGlass;
+                applyBackdropStyle(effectiveGlass);
+            }
+        }
+        if (!supportsTransparency) {
+            ImGui::EndDisabled();
+            const bool dis_hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+            if (dis_hov) {
+                ImGui::TimedTooltip::TextMDProxy(
+                    ImGui::GetItemID(), dis_hov,
+                    "**Glass Backdrop (Unavailable -- Popped-Out OS Window)**\n\n"
+                    "True translucent glass is unavailable on opaque desktop OS windows.\n"
+                    "A 100%% opaque neutral backdrop stays active so **Saturation** (`%.0f%%`) works with 0%% see-through. "
+                    "Your `Glass` preference (`%s`) is preserved when you return to X-Plane.",
+                    mOpaqueSaturation * 100.0f,
+                    mIsGlassHUD ? "ON" : "OFF");
+            }
+        }
+
+        // 3. Always-Visible Split Opacity / Saturation Slider (two independent floats)
+        ImGui::SameLine(0.0f, 6.0f);
+        ImGui::SetNextItemWidth(76.0f);
+        float*      active_val = effectiveGlass ? &mGlassOpacity : &mOpaqueSaturation;
+        const float active_def = effectiveGlass ? 0.90f : 1.00f;
+        const char* active_lbl = effectiveGlass ? "Opacity###sc_backdrop_slider" : "Saturation###sc_backdrop_slider";
+        if (ImGui::PercentSliderWithReset(active_lbl, active_val, active_def, 0.10f, 1.00f, "%.0f%%")) {
+            applyBackdropStyle(effectiveGlass);
+        }
+        if (effectiveGlass) {
+            ImGui::TimedTooltip::MD::Text(
+                "**Glass Opacity (`%.0f%%`)**\n\n"
+                "Controls live translucent backdrop alpha over the 3D cockpit.\n"
+                "Drag or roll mouse wheel (`10%%..100%%`); click :reset: to restore `90%%`.",
+                mGlassOpacity * 100.0f);
+        } else {
+            ImGui::TimedTooltip::MD::Text(
+                "**Theme Saturation (`%.0f%%`)**\n\n"
+                "Controls theme tint intensity over a 100%% opaque neutral backdrop with **0%% see-through**.\n"
+                "Drag or roll mouse wheel (`10%%..100%%`); click :reset: to restore `100%%`.",
+                mOpaqueSaturation * 100.0f);
+        }
+
+        // 4. Dynamic Cursor Handling Toggle (vector glyph matching ImgDocWindow)
+        ImGui::SameLine(0.0f, 8.0f);
+        const bool imgui_cursors = GetImgCursorHandling();
+        const float btn_h = ImGui::GetFrameHeight();
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+        const bool cur_clicked = ImGui::Button("##cursor_toggle", ImVec2(24.0f, btn_h));
+        const bool cur_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        const ImVec2 curMin = ImGui::GetItemRectMin();
+        const ImVec2 curMax = ImGui::GetItemRectMax();
+        const ImU32  curCol = cur_hovered ? IM_COL32(255, 255, 255, 255) : ImGui::GetColorU32(ImGuiCol_Text);
+        ImGui::DocViewerDetail::DrawToolbarGlyph(
+            ImGui::GetWindowDrawList(),
+            ImVec2(0.5f * (curMin.x + curMax.x), 0.5f * (curMin.y + curMax.y)),
+            ImGui::GetFontSize() * 0.88f,
+            curCol,
+            imgui_cursors ? ImGui::DocViewerDetail::ToolbarGlyph_CursorOn
+                          : ImGui::DocViewerDetail::ToolbarGlyph_CursorOff);
+        ImGui::PopStyleVar();
+        if (cur_clicked) {
+            SetImgCursorHandling(!imgui_cursors);
+        }
+        if (cur_hovered) {
+            if (GetImgCursorHandling() && ImGui::GetDynamicCursorsEnabled()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            ImGui::TimedTooltip::TextMDProxy(ImGui::GetItemID(), cur_hovered, imgui_cursors
+                ? "**ImGui Dynamic Cursors:** <pill color=#2ecc71>ACTIVE</pill>\n\nClick to switch to standard X-Plane hardware cursor."
+                : "**ImGui Dynamic Cursors:** <pill color=#7f8c8d>DISABLED</pill>\n\nClick to enable ImGui contextual mouse cursors (hand, resize, text).");
+        }
+
+        // 5. Optional VR transfer button (when VR enabled & not yet in VR)
+        if (showVrBtn) {
+            ImGui::SameLine(0.0f, 4.0f);
+            if (ToolbarButton(ICON_FA_EXTERNAL_LINK_SQUARE_ALT "##sc_vr", "Move into VR", ImVec2(24.0f, 0.0f))) {
+                nextWinPosMode = xplm_WindowVR;
+                XPLMScheduleFlightLoop(flId, -1.0f, 1);
+            }
+        }
+
+        // 6. Pop-In / Dock vector button (shown only when popped out to native OS window; Row 1 owns Pop-Out in-sim)
+        if (showPopInBtn) {
+            ImGui::SameLine(0.0f, 4.0f);
+            if (DrawPopInVectorButton("##sc_popin", 24.0f, btn_h, GetImgCursorHandling() && ImGui::GetDynamicCursorsEnabled())) {
+                nextWinPosMode = xplm_WindowPositionFree;
+                XPLMScheduleFlightLoop(flId, -1.0f, 1);
+            }
+        }
     }
 
-    static const char* const theme_names[] = {
-        "Charcoal (Default)",
-        "Rusty (Aviation)",
-        "ImGui Dark",
-        "ImGui Classic",
-        "ImGui Light"
-    };
-    static const char* const theme_tips[] = {
-        "**Charcoal (Default)**\nSleek modern slate/graphite flight deck palette.",
-        "**Rusty (Aviation)**\nWarm aviation bronze & terracotta palette (ABC classic).",
-        "**ImGui Dark**\nStock Dear ImGui dark gray color scheme.",
-        "**ImGui Classic**\nLegacy Dear ImGui purplish-blue color scheme.",
-        "**ImGui Light**\nHigh-contrast light daytime color scheme."
-    };
+    ImGui::Separator();
 
-    ImGui::SameLine(0.0f, section_gap);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Theme:");
-    ImGui::SameLine(0.0f, 4.0f);
-    ImGui::SetNextItemWidth(theme_combo_w);
-    bool theme_changed = ImGui::MouseWheelCombo("##ThemePicker", &s_currentTheme, theme_names, IM_ARRAYSIZE(theme_names), -1, true /* wrap */, theme_tips);
-    if (theme_changed) {
-        switch (s_currentTheme) {
-            case 0: ImGui::ApplyDefaultTheme(); break;
-            case 1: ImGui::StyleColorsRusty(); break;
-            case 2: ImGui::StyleColorsDark(); break;
-            case 3: ImGui::StyleColorsClassic(); break;
-            case 4: ImGui::StyleColorsLight(); break;
-            default: break;
-        }
-        if (IsSelfDecorated()) {
-            ImGuiStyle& st = ImGui::GetStyle();
-            st.Colors[ImGuiCol_WindowBg].w = mIsGlassHUD ? mWindowOpacity : 1.0f;
-            st.Colors[ImGuiCol_Border].w   = mIsGlassHUD ? std::min(1.0f, mWindowOpacity * 0.8f + 0.2f) : 0.85f;
-            st.WindowBorderSize = 1.0f;
-            st.WindowRounding   = 6.0f;
-        }
-    }
-    ImGui::TimedTooltip::MD::Text(
-        "**ImGee Theme Presets** (Click dropdown or roll mouse wheel):\n"
-        "• **Charcoal**: Sleek modern slate/graphite flight deck palette (default).\n"
-        "• **Rusty**: Warm aviation bronze & terracotta palette (ABC classic).\n"
-        "• **ImGui Dark / Classic / Light**: Stock Dear ImGui fallback schemes."
-    );
-
-    ImGui::Spacing();
-
-    // Reserve space for Close button footer (rendered at 1.0x unscaled chrome scale)
+    // Reserve space for fixed 1.0x footer and measure total unscaled chrome height accurately
     const float unscaled_frame_h = ImGui::GetStyle().FontSizeBase + ImGui::GetStyle().FramePadding.y * 2.0f;
-    const float footer_reserve = unscaled_frame_h + ImGui::GetStyle().ItemSpacing.y;
+    const float footer_reserve   = unscaled_frame_h + ImGui::GetStyle().ItemSpacing.y;
+    const float tabbar_est_h     = unscaled_frame_h + ImGui::GetStyle().ItemSpacing.y;
+    SetUnscaledChrome(0, static_cast<int>(std::ceil(contentTopY + ImGui::GetCursorPosY() + tabbar_est_h + footer_reserve + padBot)));
 
+    // 3. Fixed 1.0x TabBar + proportionally zoomed tab bodies (matches imgee_demo.h)
     if (ImGui::BeginTabBar("ImGeeShowcaseTabBar", ImGuiTabBarFlags_NoTooltip)) {
         bool tab_knobs = ImGui::BeginTabItem("Avionics Knobs & Sliders");
         ImGui::TimedTooltip::MD::Text("Precision autopilot dials, sliders, procedural gauges, and copy button.");
@@ -2562,6 +2800,7 @@ void ImGeeShowcaseWidget::buildInterface()
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
             ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
             if (ImGui::BeginChild("TabKnobsScroll", ImVec2(0.0f, -footer_reserve), ImGuiChildFlags_None, ImGuiWindowFlags_None)) {
+                ImGui::SetWindowFontScale(_fontAdjust);
                 ImGui::Spacing();
             ImGui::TextMD("#### Precision Knobs with 1-Click Restore");
             ImGui::TextMD("Hover and roll mouse wheel to adjust values. Click :reset: to restore calibrated defaults:");
@@ -2670,6 +2909,7 @@ void ImGeeShowcaseWidget::buildInterface()
             }
                 ImGui::CopyButton("##copy_xpndr", text_to_copy);
                 ImGui::TimedTooltip::MD::Text("Copy active squawk code (**%s**) to OS clipboard.", text_to_copy);
+                ImGui::SetWindowFontScale(1.0f);
             }
             ImGui::EndChild();
             ImGui::PopStyleColor();
@@ -2684,6 +2924,7 @@ void ImGeeShowcaseWidget::buildInterface()
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
             ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
             if (ImGui::BeginChild("TabSwitchesScroll", ImVec2(0.0f, -footer_reserve), ImGuiChildFlags_None, ImGuiWindowFlags_None)) {
+                ImGui::SetWindowFontScale(_fontAdjust);
                 ImGui::Spacing();
             ImGui::TextMD("#### Tactile Cockpit Rocker Switches");
             ImGui::TextMD("Animated toggle switches with native hover cursor and state-aware tooltips:");
@@ -2711,6 +2952,7 @@ void ImGeeShowcaseWidget::buildInterface()
                                     "Yaw Damper: <pill color=#7f8c8d>DISARMED</pill>",
                                     "Yaw Damper: <pill color=#2ecc71>ENGAGED</pill>");
                 ImGui::TimedTooltip::MD::Text("Yaw stability augmentation and turn coordination.");
+                ImGui::SetWindowFontScale(1.0f);
             }
             ImGui::EndChild();
             ImGui::PopStyleColor();
@@ -2725,6 +2967,7 @@ void ImGeeShowcaseWidget::buildInterface()
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
             ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
             if (ImGui::BeginChild("TabMarkdownScroll", ImVec2(0.0f, -footer_reserve), ImGuiChildFlags_None, ImGuiWindowFlags_None)) {
+                ImGui::SetWindowFontScale(_fontAdjust);
                 ImGui::Spacing();
             ImGui::TextMD("#### Interactive Semantic Markdown & CommonMark Features");
             ImGui::TextMD("Inline pills, badges, formatting, and CommonMark 4.1 thematic breaks:");
@@ -2735,8 +2978,8 @@ void ImGeeShowcaseWidget::buildInterface()
             ImGui::TextMD("**Nested Tags:** <b><i>Bold Italic</i></b>   |   <style bold italic>Style Tag</style>   |   <style red><b>Red Bold</b></style>");
             ImGui::TextMD("**Custom Style Tags:** Camera offsets: <cam>pitch</cam> and <cam>yaw</cam> (auto-styled as green bold mono).");
             ImGui::TextMD("**Template Aliases:** <tip>Verify altimeter before descent</tip>   |   Press <hotkey>Shift+C</hotkey> to recenter.");
-            ImGui::TextMD("**Hotkeys:** <kbd>AP DISC</kbd> or <kbd>Z</kbd>   |   <kdb>Ctrl</kdb>+<kdb>Shift</kdb>+<kdb>F12</kdb>");
-            ImGui::TextMD("**Release:** ImgWindow: <badge>v2.5.0</badge>   ImGee: <badge>v1.1.0</badge>");
+            ImGui::TextMD("**Hotkeys:** <kbd>AP DISC</kbd> or <kbd>Z</kbd>   |   <kdb>Ctrl</kdb>+<kdb>Shift</kdb>+<kdb>F12</kdb>   |   <key white black>Shift+:up-arrow:</key>");
+            ImGui::TextMD("**Release:** ImgWindow: <badge>v2.6.0</badge>   ImGee: <badge>v1.6.0</badge>");
             ImGui::TextMD("**Tags & Icons Inside Emphasis:** **Reset (↺ 100%)**   |   *Caution: ⚠ Engine Master*");
             ImGui::TextMD("**Nested Badges & Dual Icons:** *Status: <badge red>CRITICAL</badge>*   |   **Dual Icons: ↺ and ↻**");
 
@@ -2777,7 +3020,7 @@ void ImGeeShowcaseWidget::buildInterface()
 
             // Option A: Inline StyledText with automatic aspect ratio & icons
             ImGui::StyledText("Option A (StyledText): Transponder: <img name=avionics_beacon width=16 height=16 /> <b color=#2ecc71>ACTIVE</b>");
-            ImGui::StyledText("Icon Capsule: <pill icon=avionics_beacon color=#2ecc71>ACTIVE</pill>   <badge icon=avionics_beacon>v1.14</badge>");
+            ImGui::StyledText("Icon Capsule: <pill icon=avionics_beacon color=#2ecc71>ACTIVE</pill>   <badge icon=avionics_beacon>v1.17</badge>");
             ImGui::StyledText("Unary Annunciator: <pill icon=avionics_beacon color=#e74c3c /> (Alert)   <badge icon=avionics_beacon /> (Standby)");
 
             ImGui::Spacing();
@@ -2797,7 +3040,7 @@ void ImGeeShowcaseWidget::buildInterface()
             ImGui::SameLine();
             ImGui::PillNamed("avionics_beacon", "ACTIVE", 0xFF2ECC71);
             ImGui::SameLine();
-            ImGui::BadgeNamed("avionics_beacon", "v1.14");
+            ImGui::BadgeNamed("avionics_beacon", "v1.17");
             ImGui::SameLine();
             ImGui::PillNamed("avionics_beacon", 0xFFE74C3C);
             ImGui::SameLine();
@@ -2866,7 +3109,7 @@ void ImGeeShowcaseWidget::buildInterface()
             ImGui::TimedTooltip::MD::Text("**Dynamic State Pill Button**:\nClick to toggle status pill.");
 
             ImGui::SameLine();
-            if (ImGui::MD::Button("<badge blue>v2.5.0 Release</badge>##badge_btn")) {
+            if (ImGui::MD::Button("<badge blue>v2.6.0 Release</badge>##badge_btn")) {
                 // Clicked
             }
             ImGui::TimedTooltip::MD::Text("**Standalone Badge Button**:\nRenders direct clickable release badge.");
@@ -2882,6 +3125,7 @@ void ImGeeShowcaseWidget::buildInterface()
                 if (ImGui::ButtonMD("<icon undo color=#e74c3c /> **Reset**##btn_undo", "**Warning Tooltip:**\nReverts all test settings.")) {
                     // Clicked
                 }
+                ImGui::SetWindowFontScale(1.0f);
             }
             ImGui::EndChild();
             ImGui::PopStyleColor();
@@ -2893,6 +3137,7 @@ void ImGeeShowcaseWidget::buildInterface()
         bool tab_editor = ImGui::BeginTabItem("Live Editor & Scratchpad");
         ImGui::TimedTooltip::MD::Text("Interactive split-pane CommonMark editor with soft wrapping and 1-click toolbar.");
         if (tab_editor) {
+            ImGui::SetWindowFontScale(_fontAdjust);
             ImGui::Spacing();
             ImGui::TextMD("#### Live Markdown Scratchpad (Smart Formatting & 1-Click Toolbar)");
             ImGui::TextMD("Type on the left to see live CommonMark on the right. Select text and click any toolbar item to format selection in-place:");
@@ -3068,7 +3313,7 @@ void ImGeeShowcaseWidget::buildInterface()
 
             ImGui::SameLine();
             if (ToolbarButton("Badge", "Wrap selection in `<badge>` release chip")) {
-                wrap_or_insert("<badge>", "</badge>", "v2.5.0", false);
+                wrap_or_insert("<badge>", "</badge>", "v2.6.0", false);
             }
 
             ImGui::SameLine();
@@ -3291,6 +3536,7 @@ void ImGeeShowcaseWidget::buildInterface()
 
             // Left Pane: Raw Editor (with soft word-wrap toggle and tab input!)
             ImGui::BeginChild("ScratchpadInputPane", ImVec2(pane_left_w, pane_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::SetWindowFontScale(_fontAdjust);
             ImGui::AlignTextToFramePadding();
             ImGui::TextDisabled("Raw Input (Markdown):");
 
@@ -3345,6 +3591,7 @@ void ImGeeShowcaseWidget::buildInterface()
 
             // Right Pane: Live Rendered Output (with auto soft-wrapping & horizontal scrolling!)
             ImGui::BeginChild("ScratchpadPreviewPane", ImVec2(pane_right_w, pane_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::SetWindowFontScale(_fontAdjust);
             ImGui::AlignTextToFramePadding();
             ImGui::TextDisabled("Live Rendered Output:");
 
@@ -3359,6 +3606,7 @@ void ImGeeShowcaseWidget::buildInterface()
             ImGui::Separator();
             ImGuiWindow* preview_win = nullptr;
             if (ImGui::BeginChild("ScratchpadPreviewScroll", ImVec2(-FLT_MIN, -FLT_MIN), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
+                ImGui::SetWindowFontScale(_fontAdjust);
                 preview_win = ImGui::GetCurrentWindow();
                 if (scratchpadText.empty()) {
                     ImGui::TextDisabled("(Editor buffer is empty. Type on the left or click Reset Sample...)");
@@ -3514,6 +3762,7 @@ void ImGeeShowcaseWidget::buildInterface()
                 ImGui::EndPopup();
             }
 
+            ImGui::SetWindowFontScale(1.0f);
             ImGui::EndTabItem();
         }
 
@@ -3581,6 +3830,35 @@ void ImGeeShowcaseWidget::buildInterface()
         "Pops up above status bar with inverted procedural vector caret.",
         dockCamItems[s_DockCamMode]);
 
+    // Secondary navigation links: In-Product Help User Manual & ImGee 8-Tab Test Suite
+    ImGui::SameLine(0.0f, 12.0f);
+    if (ImGui::MD::Button("User Manual##sc_user_manual")) {
+        if (s_cmdToggleUserManual) {
+            ImgWindow::DeferCommand(s_cmdToggleUserManual);
+        } else {
+            ToggleUserManualWindow();
+        }
+    }
+    ImGui::TimedTooltip::MD::Text(
+        "**In-Product Help (IPH) User Manual** (`ImgDocWindow`)\n"
+        "Opens `imgui4xp/User_Manual.md` with TOC jump, **Find in Doc**, Lightbox, live disk hot-reload, and saved preferences.\n"
+        "Command: `imgui4xp/toggle_user_manual`");
+
+    ImGui::SameLine();
+    if (ImGui::MD::Button("ImGee 8-Tab Demo##sc_imgee_demo")) {
+        if (s_cmdToggleImGeeDemo) {
+            ImgWindow::DeferCommand(s_cmdToggleImGeeDemo);
+        } else {
+            ToggleImGeeDemoWindow();
+        }
+    }
+    ImGui::TimedTooltip::MD::Text(
+        "**ImGee 8-Tab Interactive Demo (Test Suite)** (`imgee_demo.h`)\n"
+        "Opens ImGee's built-in 8-tab feature test suite in a fresh standalone window (no saved preferences).\n"
+        "Command: `imgui4xp/imgee/toggle_demo_window`");
+
+    ImGui::EndChild(); // ##ShowcaseInner
+
     // Continuously preserve inside-sim boxel position & zoom so native pop-out/in keeps accurate sim restore state
     if (IsInsideSim()) {
         int sl = 0, st = 0, sr = 0, sb = 0;
@@ -3598,6 +3876,146 @@ void ImGeeShowcaseWidget::buildInterface()
     // Continuously preserve user's customized 100% baseline window layout for the active coordinate mode
     if (std::abs(_fontAdjust - 1.0f) < 0.001f) {
         CaptureCurrentWindowRect(ActiveBaselineRect());
+    }
+}
+
+// MARK: - ImGeeUserManualWindow (Turnkey In-Product Help Reference)
+
+ImGeeUserManualWindow::ImGeeUserManualWindow(const WindowGeometry& geometry) :
+    ImgDocWindow("imgui4xp User Manual (In-Product Help)", geometry,
+                 xplm_WindowDecorationSelfDecoratedResizable,
+                 xplm_WindowLayerFloatingWindows,
+                 true /* cursors */)
+{
+    SetFallbackMarkdown(
+        "# imgui4xp User Manual (In-Product Help)\n\n"
+        "> [!WARNING]\n"
+        "> Could not find `User_Manual.md` in `Resources/plugins/imgui4xp/`.\n\n"
+        "Drop any Markdown file named **`User_Manual.md`** into the plugin root folder "
+        "and click Reload (or reopen this window) to display it live inside X-Plane!");
+    LoadMarkdownFile("User_Manual.md");
+    SetAutoReloadOnDiskChange(true);
+}
+
+void ImGeeUserManualWindow::SetVisible(bool inIsVisible)
+{
+    if (!inIsVisible && GetVisible()) {
+        SaveUserManualPrefs();
+    }
+    ImgDocWindow::SetVisible(inIsVisible);
+    UpdateMenuCheckmarks();
+}
+
+// MARK: - ImGeeDemoHostWidget (Secondary Host for ImGee's 8-Tab Demo / Test Suite)
+
+ImGeeDemoHostWidget::ImGeeDemoHostWidget(int width, int height,
+                                         XPLMWindowDecoration decoration,
+                                         XPLMWindowLayer layer) :
+    ImgWindow(WindowGeometry::Centered(width, height, decoration), decoration, layer, true /* cursors */)
+{
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowBorderSize = 1.0f;
+    style.WindowRounding   = 6.0f;
+    SetWindowTitle("ImGee v" IMGEE_VERSION " Interactive Demo (8-Tab Test Suite)");
+    SetWindowResizingLimits(520, 400, 2560, 1600);
+    SetWindowDragArea(44, 8, (std::max)(68, width - 44), 28);
+
+    XPLMCreateFlightLoop_t flDef = {
+        sizeof(flDef),
+        xplm_FlightLoop_Phase_BeforeFlightModel,
+        cbFlightLoop,
+        (void*)this,
+    };
+    flId = XPLMCreateFlightLoop(&flDef);
+}
+
+ImGeeDemoHostWidget::~ImGeeDemoHostWidget()
+{
+    if (flId) {
+        XPLMDestroyFlightLoop(flId);
+        flId = nullptr;
+    }
+}
+
+float ImGeeDemoHostWidget::cbFlightLoop(float, float, int, void* inRefcon)
+{
+    auto& wnd = *reinterpret_cast<ImGeeDemoHostWidget*>(inRefcon);
+    if (wnd.nextWinPosMode >= 0) {
+        wnd.SetWindowPositioningMode(wnd.nextWinPosMode);
+        wnd.nextWinPosMode = -1;
+    }
+    return 0.0f;
+}
+
+void ImGeeDemoHostWidget::buildInterface()
+{
+    if (IsWindowMoving()) {
+        ImGui::TimedTooltip::ClearActiveTooltip();
+    }
+
+    const bool isPoppedOut       = IsPoppedOut();
+    const bool inVR              = IsInVR();
+    const bool isSelfDecor       = IsSelfDecorated();
+    const bool isSelfResizable2D = IsInsideSim() && (GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
+    const bool showCanonicalRow1 = isSelfDecor && !isPoppedOut;
+    const float padX             = isSelfResizable2D ? 16.0f : (std::max)(8.0f, ImGui::GetStyle().WindowPadding.x);
+
+    // Canonical full-width Row-1 drag bar when self-decorated and not popped out (2D in-sim + VR).
+    // Native OS titlebar owns Row 1 when popped out.
+    ImGui::SetWindowFontScale(1.0f);
+    float bodyStartY = ImGui::GetStyle().WindowPadding.y;
+    if (showCanonicalRow1) {
+        bool closeClicked  = false;
+        bool popOutClicked = false;
+        bodyStartY = RenderCanonicalRow1Bar(
+            this, "imgee_demo_row1", "ImGee v" IMGEE_VERSION " Interactive Demo (8-Tab Test Suite)",
+            padX, isSelfResizable2D, inVR,
+            true /* showClose */, true /* showPopOut */,
+            GetImgCursorHandling() && ImGui::GetDynamicCursorsEnabled(),
+            closeClicked, popOutClicked);
+        if (closeClicked) {
+            SetVisible(false);
+        }
+        if (popOutClicked) {
+            nextWinPosMode = xplm_WindowPopOut;
+            XPLMScheduleFlightLoop(flId, -1.0f, 1);
+        }
+    } else {
+        ClearWindowDragArea();
+    }
+
+    // Keep ShowImGeeDemoContent directly inside the host window (no nested BeginChild) so its
+    // opaque neutral backdrop covers the entire host window rect edge-to-edge.
+    ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
+
+    // Measure our fixed 1.0x outer header chrome height so whole-window zoom scales only the body
+    mOuterChromeH = static_cast<int>(std::ceil(bodyStartY + ImGui::GetStyle().WindowPadding.y));
+
+    // Host ImGee's built-in 8-tab showcase content with whole-window proportional zoom & transparency
+    ImGui::ImGeeDemoHostHooks hooks;
+    hooks.supports_transparency = !isPoppedOut;
+    hooks.top_right_inset       = (isPoppedOut && !inVR) ? 30.0f : (isSelfResizable2D ? 8.0f : 0.0f);
+    hooks.user_data             = this;
+    hooks.on_zoom_changed = [](float old_z, float new_z, int cw, int ch, void* ud) {
+        auto* win = static_cast<ImGeeDemoHostWidget*>(ud);
+        if (win) {
+            win->SetUnscaledChrome(cw, win->mOuterChromeH + ch);
+            win->ScaleWindowGeometry(old_z, new_z);
+        }
+    };
+    ImGui::ShowImGeeDemoContent("##ImGeeDemoHost", hooks);
+
+    // When popped out into a native OS window, Row 1 is hidden -- overlay a compact top-right
+    // [Pop-In / Dock] vector button aligned with the Showcase top strip (honored via top_right_inset).
+    if (isPoppedOut && !inVR) {
+        const float winW  = ImGui::GetWindowWidth();
+        const float dockW = 24.0f;
+        const float dockH = (std::max)(22.0f, ImGui::GetFrameHeight());
+        ImGui::SetCursorPos(ImVec2((std::max)(padX, winW - padX - dockW), bodyStartY));
+        if (DrawPopInVectorButton("##imgee_demo_popin", dockW, dockH, GetImgCursorHandling() && ImGui::GetDynamicCursorsEnabled())) {
+            nextWinPosMode = xplm_WindowPositionFree;
+            XPLMScheduleFlightLoop(flId, -1.0f, 1);
+        }
     }
 }
 

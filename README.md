@@ -58,19 +58,20 @@ You may want to change the value of the user-defined build macro
 `XPLANE11_ROOT` in the build settings to point to your X-Plane 11
 installation. Then the resulting binary is installed there right away.
 
-## ImGee v1.1.0 Modern Sim UX Toolkit (`ImgWindow v2.5.0`)
+## ImGee v1.6.0 Modern Sim UX Toolkit (`ImgWindow v2.6.0`)
 
-This release bundles **ImGee v1.1.0** as a nested submodule inside `ImgWindow v2.5.0` (`src/ImgWindow/contrib/ImGee/`), accessible in any C++ source file via:
+This release bundles **ImGee v1.6.0** as a nested submodule inside `ImgWindow v2.6.0` (`src/ImgWindow/contrib/ImGee/`), accessible in any C++ source file via:
 ```cpp
 #include "ImgWindow/contrib/imgee.h"   // or umbrella #include "ImgWindow/contrib.h"
 ```
 
 ### Features at a Glance:
-* **Avionics Controls:** Rotary dimmer dials, korry split-lens pushbuttons, rocker switches, mouse-wheel sliders with 1-click restore.
-* **CommonMark Engine:** Real-time markdown with procedural vector icons, `<pill>`, `<badge>`, `<kbd>`, `<style>`, `<backdrop>`, and auto-formatted tables.
+* **In-Product Help (IPH) Reference (`ImgDocWindow` + `User_Manual.md`):** Launch `"User Manual (In-Product Help)"` from `Plugins -> imgui4xp` (or command `imgui4xp/toggle_user_manual`) to see a turnkey, copy-paste-ready plugin manual with TOC jump, **Find in Doc**, floated screenshots with click-to-zoom Lightbox, GFM callouts, live disk hot-reload, and saved preferences (`Output/preferences/imgui4xp_prefs.cfg`).
+* **Avionics Controls:** Rotary dimmer dials, korry split-lens pushbuttons, rocker switches, hover-latching menu strips, and mouse-wheel sliders with 1-click undo restore.
+* **CommonMark Engine:** Real-time markdown with 28 procedural vector icons, unified `<pill>`, `<badge>`, `<key>`/`<kbd>` (including mixed text + icon keycaps), recursive multi-line `<backdrop>` cards, live-preview fenced `markdown` blocks, Python/C++ syntax highlighting, and sortable/resizable tables.
 * **Canonical `ImGui::MD::Button`:** 1:1 drop-in replacement for `ImGui::Button()` with rich markdown button faces and standalone styled pill buttons.
 * **Stationary Tooltips:** Zero-jitter `TimedTooltip::MD::Text` with dwell timers.
-* **Live UX Showcase:** Launch `"ImGee Showcase Window"` from the X-Plane Plugins menu to explore all controls, live markdown scratchpad, and the interactive theme picker.
+* **Live UX Showcase & 8-Tab Test Suite:** Launch `"ImGee Showcase Window"` from the X-Plane Plugins menu for copy-pasteable C++ widget examples (with a button and command `imgui4xp/imgee/toggle_demo_window` to open ImGee's built-in 8-tab interactive test suite).
 
 For architectural documentation, see [`docs/ImGee_Architecture_and_Transcript_2026-10-26.md`](docs/ImGee_Architecture_and_Transcript_2026-10-26.md).  
 For distribution guidelines and details on X-Plane updater systems (such as SkunkCrafts Updater), see [`docs/Distribution_and_Updaters.md`](docs/Distribution_and_Updaters.md).
