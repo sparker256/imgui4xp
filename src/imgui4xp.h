@@ -63,6 +63,8 @@ void AddWindow (XPLMWindowDecoration decoration = xplm_WindowDecorationRoundRect
 extern XPLMCommandRef s_cmdToggleDemo;
 #if defined(IMGEE_VERSION)
 extern XPLMCommandRef s_cmdToggleShowcase;
+extern XPLMCommandRef s_cmdToggleUserManual;
+extern XPLMCommandRef s_cmdToggleImGeeDemo;
 #endif
 extern XPLMCommandRef s_cmdGatherWindows;
 
@@ -70,6 +72,7 @@ extern XPLMCommandRef s_cmdGatherWindows;
 extern XPLMMenuID g_hPluginMenu;
 extern int g_menuItemDemo;
 extern int g_menuItemShowcase;
+extern int g_menuItemUserManual;
 extern int g_menuItemGather;
 
 #endif // #ifndef IMGUI4XP_H

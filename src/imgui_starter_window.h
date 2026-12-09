@@ -13,6 +13,7 @@
 
 #include "../src/ImgWindow/ImgWindow.h"
 #include "contrib.h"
+#include "contrib/ImgDocWindow.h"
 #include <vector>
 
 // Configure one-time setup like fonts
@@ -39,10 +40,10 @@ inline ImFont* FontSmall = nullptr;
 inline ImFont* FontTiny = nullptr;
 
 #if defined(IMGEE_VERSION)
-// Dedicated fixed-size, non-scrollable window showcasing the ImGee v1.1.0 UX suite (ImgWindow/contrib/ImGee/)
+// Dedicated fixed-size, non-scrollable window showcasing the ImGee v1.6.0 UX suite (ImgWindow/contrib/ImGee/)
 class ImGeeShowcaseWidget: public ImgWindow {
 public:
-    ImGeeShowcaseWidget(int width = 680, int height = 596,
+    ImGeeShowcaseWidget(int width = 780, int height = 610,
                         XPLMWindowDecoration decoration = xplm_WindowDecorationSelfDecoratedResizable,
                         XPLMWindowLayer layer = xplm_WindowLayerFloatingWindows);
     ~ImGeeShowcaseWidget() override;
@@ -66,8 +67,14 @@ private:
     XPLMFlightLoopID flId = nullptr;
     bool requestSwapDecoration = false;
     XPLMWindowPositioningMode nextWinPosMode = -1;
-    float mWindowOpacity = 0.80f;
-    bool mIsGlassHUD = false;
+    float mGlassOpacity = 0.90f;
+    float mOpaqueSaturation = 1.00f;
+    bool  mIsGlassHUD = false;
+    bool  mWasEffectiveGlass = false;
+    bool  mEffectiveGlassInit = false;
+    bool  mZoomCommitPending = false;
+    float mZoomCommitTimer = 0.0f;
+    float mZoomCommitFrom = 1.0f;
     int mSavedSimLeft = 0;
     int mSavedSimTop = 0;
     int mSavedSimRight = 0;
@@ -158,8 +165,48 @@ void ShowImGeeShowcaseWindow();
 inline void ShowContribShowcaseWindow() { ShowImGeeShowcaseWindow(); }
 inline std::shared_ptr<ImGeeShowcaseWidget> s_pShowcaseWidget = nullptr;
 void ToggleImGeeShowcaseWindow();
+
+// Turnkey In-Product Help (IPH) User Manual window (subclasses ImgDocWindow)
+class ImGeeUserManualWindow : public ImgDocWindow {
+public:
+    explicit ImGeeUserManualWindow(const WindowGeometry& geometry);
+    void SetVisible(bool inIsVisible) override;
+};
+
+// Secondary host window for ImGee's built-in 8-tab interactive demo / test suite
+class ImGeeDemoHostWidget : public ImgWindow {
+public:
+    ImGeeDemoHostWidget(int width = 920, int height = 660,
+                        XPLMWindowDecoration decoration = xplm_WindowDecorationSelfDecoratedResizable,
+                        XPLMWindowLayer layer = xplm_WindowLayerFloatingWindows);
+    ~ImGeeDemoHostWidget() override;
+
+protected:
+    ImGuiWindowFlags_ beforeBegin() override {
+        return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    }
+    void buildInterface() override;
+
+private:
+    XPLMFlightLoopID flId = nullptr;
+    XPLMWindowPositioningMode nextWinPosMode = -1;
+    int mOuterChromeH = 36;
+    static float cbFlightLoop(float inElapsedSinceLastCall,
+                              float inElapsedTimeSinceLastFlightLoop,
+                              int   inCounter,
+                              void* inRefcon);
+};
+
+inline std::shared_ptr<ImGeeUserManualWindow> s_pUserManualWindow = nullptr;
+inline std::shared_ptr<ImGeeDemoHostWidget>   s_pImGeeDemoWindow  = nullptr;
+void ToggleUserManualWindow();
+void ToggleImGeeDemoWindow();
+void SaveUserManualPrefs();
 #else
 inline void ToggleImGeeShowcaseWindow() {}
+inline void ToggleUserManualWindow() {}
+inline void ToggleImGeeDemoWindow() {}
+inline void SaveUserManualPrefs() {}
 #endif
 
 class ImguiWidget;

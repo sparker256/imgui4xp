@@ -9,10 +9,12 @@
  *
  */
 
-#define VERSION_NUMBER "1.16 build " __DATE__ " " __TIME__
+#define VERSION_NUMBER "1.17 build " __DATE__ " " __TIME__
 
 // All our headers combined
 #include "imgui4xp.h"
+#include <fstream>
+#include <sstream>
 
 /// Our "standard" window size
 constexpr int WIN_WIDTH     = 800;      ///< window width
@@ -44,6 +46,8 @@ void CalcWinCoords (int& left, int& top, int& right, int& bottom)
 XPLMCommandRef s_cmdToggleDemo = nullptr;
 #if defined(IMGEE_VERSION)
 XPLMCommandRef s_cmdToggleShowcase = nullptr;
+XPLMCommandRef s_cmdToggleUserManual = nullptr;
+XPLMCommandRef s_cmdToggleImGeeDemo = nullptr;
 #endif
 XPLMCommandRef s_cmdGatherWindows = nullptr;
 
@@ -51,6 +55,7 @@ XPLMCommandRef s_cmdGatherWindows = nullptr;
 XPLMMenuID g_hPluginMenu = nullptr;
 int g_menuItemDemo = -1;
 int g_menuItemShowcase = -1;
+int g_menuItemUserManual = -1;
 int g_menuItemGather = -1;
 
 // Lightweight flight loop to keep Plugins menu checkmarks synced when the user
@@ -60,6 +65,92 @@ static XPLMFlightLoopID s_flMenuSync = nullptr;
 static bool s_flMenuSyncActive = false;
 static int s_lastDemoCheck = -1;
 static int s_lastShowcaseCheck = -1;
+static int s_lastUserManualCheck = -1;
+
+#if defined(IMGEE_VERSION)
+// ----------------------------------------------------------------------------
+// Reference Pattern: Saving & Restoring User Manual (ImgDocWindow) Preferences
+// ----------------------------------------------------------------------------
+// Saves window geometry, zoom, theme, transparent HUD state, and opacity to
+// X-Plane's Output/preferences/imgui4xp_prefs.cfg so users get their exact
+// manual layout back across sessions.
+struct UserManualPrefs {
+    bool  hasGeometry    = false;
+    int   left           = 0;
+    int   top            = 0;
+    int   right          = 0;
+    int   bottom         = 0;
+    float zoom           = 1.0f;
+    int   theme          = 0;
+    bool  transparentHud = false;
+    float opacity        = 0.85f;
+};
+
+static std::string GetUserManualPrefsPath()
+{
+    char prefsPath[512] = {0};
+    XPLMGetPrefsPath(prefsPath);
+    std::string path(prefsPath);
+    const size_t sep = path.find_last_of("/\\");
+    if (sep != std::string::npos) {
+        return path.substr(0, sep + 1) + "imgui4xp_prefs.cfg";
+    }
+    return "imgui4xp_prefs.cfg";
+}
+
+static bool LoadUserManualPrefs(UserManualPrefs& out)
+{
+    std::ifstream in(GetUserManualPrefsPath());
+    if (!in.is_open()) return false;
+
+    bool gotL = false, gotT = false, gotR = false, gotB = false;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq);
+        const std::string val = line.substr(eq + 1);
+        try {
+            if      (key == "manual_left")        { out.left           = std::stoi(val); gotL = true; }
+            else if (key == "manual_top")         { out.top            = std::stoi(val); gotT = true; }
+            else if (key == "manual_right")       { out.right          = std::stoi(val); gotR = true; }
+            else if (key == "manual_bottom")      { out.bottom         = std::stoi(val); gotB = true; }
+            else if (key == "manual_zoom")        { out.zoom           = std::stof(val); }
+            else if (key == "manual_theme")       { out.theme          = std::stoi(val); }
+            else if (key == "manual_transparent") { out.transparentHud = (std::stoi(val) != 0); }
+            else if (key == "manual_opacity")     { out.opacity        = std::stof(val); }
+        } catch (...) {
+            // Ignore malformed preference lines gracefully
+        }
+    }
+    out.hasGeometry = (gotL && gotT && gotR && gotB && out.right > out.left && out.top > out.bottom);
+    return true;
+}
+
+void SaveUserManualPrefs()
+{
+    if (!s_pUserManualWindow) return;
+
+    int l = 0, t = 0, r = 0, b = 0;
+    s_pUserManualWindow->GetWindowGeometry(l, t, r, b);
+
+    std::ofstream out(GetUserManualPrefsPath(), std::ios::trunc);
+    if (!out.is_open()) return;
+
+    out << "# imgui4xp User Manual (ImgDocWindow) saved preferences\n";
+    if (s_pUserManualWindow->IsInsideSim() && r > l && t > b) {
+        out << "manual_left="   << l << "\n";
+        out << "manual_top="    << t << "\n";
+        out << "manual_right="  << r << "\n";
+        out << "manual_bottom=" << b << "\n";
+    }
+    out << "manual_zoom="        << s_pUserManualWindow->GetZoom() << "\n";
+    out << "manual_theme="       << s_pUserManualWindow->GetTheme() << "\n";
+    out << "manual_transparent=" << (s_pUserManualWindow->GetTransparentHud() ? 1 : 0) << "\n";
+    out << "manual_opacity="     << s_pUserManualWindow->GetWindowOpacity() << "\n";
+}
+#endif
 
 static float MenuSyncFlightLoopCB(float /*inElapsedSinceLastCall*/,
                                   float /*inElapsedTimeSinceLastFlightLoop*/,
@@ -70,10 +161,12 @@ static float MenuSyncFlightLoopCB(float /*inElapsedSinceLastCall*/,
     const bool demoVis = (s_pStarterWidget && s_pStarterWidget->GetVisible());
 #if defined(IMGEE_VERSION)
     const bool showcaseVis = (s_pShowcaseWidget && s_pShowcaseWidget->GetVisible());
+    const bool manualVis   = (s_pUserManualWindow && s_pUserManualWindow->GetVisible());
 #else
     const bool showcaseVis = false;
+    const bool manualVis   = false;
 #endif
-    if (demoVis || showcaseVis) {
+    if (demoVis || showcaseVis || manualVis) {
         return 0.15f;
     }
     s_flMenuSyncActive = false;
@@ -100,8 +193,10 @@ void UpdateMenuCheckmarks()
     const bool demoVis = (s_pStarterWidget && s_pStarterWidget->GetVisible());
 #if defined(IMGEE_VERSION)
     const bool showcaseVis = (s_pShowcaseWidget && s_pShowcaseWidget->GetVisible());
+    const bool manualVis   = (s_pUserManualWindow && s_pUserManualWindow->GetVisible());
 #else
     const bool showcaseVis = false;
+    const bool manualVis   = false;
 #endif
 
     if (g_hPluginMenu) {
@@ -120,10 +215,17 @@ void UpdateMenuCheckmarks()
                 s_lastShowcaseCheck = check;
             }
         }
+        if (g_menuItemUserManual >= 0) {
+            const int check = manualVis ? xplm_Menu_Checked : xplm_Menu_Unchecked;
+            if (check != s_lastUserManualCheck) {
+                XPLMCheckMenuItem(g_hPluginMenu, g_menuItemUserManual, check);
+                s_lastUserManualCheck = check;
+            }
+        }
 #endif
     }
 
-    if ((demoVis || showcaseVis) && s_flMenuSync && !s_flMenuSyncActive) {
+    if ((demoVis || showcaseVis || manualVis) && s_flMenuSync && !s_flMenuSyncActive) {
         XPLMScheduleFlightLoop(s_flMenuSync, 0.15f, 1);
         s_flMenuSyncActive = true;
     }
@@ -171,6 +273,64 @@ void ToggleImGeeShowcaseWindow()
 #endif
 }
 
+void ToggleUserManualWindow()
+{
+#if defined(IMGEE_VERSION)
+    ImGuiContext* prevContext = ImGui::GetCurrentContext();
+    if (!s_pUserManualWindow) {
+        UserManualPrefs prefs;
+        LoadUserManualPrefs(prefs);
+        const WindowGeometry geom = prefs.hasGeometry
+            ? WindowGeometry::Sanitize(prefs.left, prefs.top, prefs.right, prefs.bottom,
+                                       760, 640, 40, WindowSanitizeMode::KeepVisibleMargin,
+                                       xplm_WindowDecorationSelfDecoratedResizable)
+            : WindowGeometry::Centered(760, 640, xplm_WindowDecorationSelfDecoratedResizable);
+
+        s_pUserManualWindow = std::make_shared<ImGeeUserManualWindow>(geom);
+        s_pUserManualWindow->SetWindowOpacity(prefs.opacity);
+        s_pUserManualWindow->SetTransparentHud(prefs.transparentHud);
+        s_pUserManualWindow->SetTheme(prefs.theme);
+        s_pUserManualWindow->SetZoom(prefs.zoom, false);
+        gWndList.push_back(s_pUserManualWindow);
+        s_pUserManualWindow->SetVisible(true);
+        s_pUserManualWindow->BringWindowToFront();
+    } else {
+        bool is_vis = s_pUserManualWindow->GetVisible();
+        s_pUserManualWindow->SetVisible(!is_vis);
+        if (!is_vis && !s_pUserManualWindow->IsPoppedOut()) {
+            s_pUserManualWindow->BringWindowToFront();
+        }
+    }
+    UpdateMenuCheckmarks();
+    if (prevContext) {
+        ImGui::SetCurrentContext(prevContext);
+    }
+#endif
+}
+
+void ToggleImGeeDemoWindow()
+{
+#if defined(IMGEE_VERSION)
+    ImGuiContext* prevContext = ImGui::GetCurrentContext();
+    if (s_pImGeeDemoWindow && s_pImGeeDemoWindow->GetVisible()) {
+        s_pImGeeDemoWindow->SetVisible(false);
+    } else {
+        // Always open fresh with clean default state (no saved preferences)
+        if (s_pImGeeDemoWindow) {
+            gWndList.erase(std::remove(gWndList.begin(), gWndList.end(), s_pImGeeDemoWindow), gWndList.end());
+            s_pImGeeDemoWindow.reset();
+        }
+        s_pImGeeDemoWindow = std::make_shared<ImGeeDemoHostWidget>(920, 660);
+        gWndList.push_back(s_pImGeeDemoWindow);
+        s_pImGeeDemoWindow->SetVisible(true);
+        s_pImGeeDemoWindow->BringWindowToFront();
+    }
+    if (prevContext) {
+        ImGui::SetCurrentContext(prevContext);
+    }
+#endif
+}
+
 void GatherAllWindows()
 {
     ImGuiContext* prevContext = ImGui::GetCurrentContext();
@@ -209,6 +369,12 @@ static int CommandHandlerCB(XPLMCommandRef inCommand, XPLMCommandPhase inPhase, 
         else if (inCommand == s_cmdToggleShowcase) {
             ToggleImGeeShowcaseWindow();
         }
+        else if (inCommand == s_cmdToggleUserManual) {
+            ToggleUserManualWindow();
+        }
+        else if (inCommand == s_cmdToggleImGeeDemo) {
+            ToggleImGeeDemoWindow();
+        }
 #endif
         else if (inCommand == s_cmdGatherWindows) {
             GatherAllWindows();
@@ -234,6 +400,13 @@ PLUGIN_API int XPluginStart(char * outName, char * outSig, char * outDesc) {
 #if defined(IMGEE_VERSION)
     s_cmdToggleShowcase = XPLMCreateCommand("imgui4xp/toggle_showcase_window", "Toggle ImGee Showcase Window (open/closed)");
     XPLMRegisterCommandHandler(s_cmdToggleShowcase, CommandHandlerCB, 1, nullptr);
+
+    s_cmdToggleUserManual = XPLMCreateCommand("imgui4xp/toggle_user_manual", "Toggle imgui4xp User Manual (In-Product Help)");
+    XPLMRegisterCommandHandler(s_cmdToggleUserManual, CommandHandlerCB, 1, nullptr);
+
+    // Secondary command for ImGee's built-in 8-tab interactive test suite (not promoted in top-level Plugins menu)
+    s_cmdToggleImGeeDemo = XPLMCreateCommand("imgui4xp/imgee/toggle_demo_window", "Toggle ImGee 8-Tab Interactive Demo (Test Suite)");
+    XPLMRegisterCommandHandler(s_cmdToggleImGeeDemo, CommandHandlerCB, 1, nullptr);
 #endif
 
     s_cmdGatherWindows = XPLMCreateCommand("imgui4xp/gather_windows", "Gather All Windows to Screen");
@@ -245,6 +418,7 @@ PLUGIN_API int XPluginStart(char * outName, char * outSig, char * outDesc) {
     g_menuItemDemo = XPLMAppendMenuItemWithCommand(g_hPluginMenu, "imgui4xp Demo Window", s_cmdToggleDemo);
 #if defined(IMGEE_VERSION)
     g_menuItemShowcase = XPLMAppendMenuItemWithCommand(g_hPluginMenu, "ImGee Showcase Window", s_cmdToggleShowcase);
+    g_menuItemUserManual = XPLMAppendMenuItemWithCommand(g_hPluginMenu, "User Manual (In-Product Help)", s_cmdToggleUserManual);
 #endif
     g_menuItemGather = XPLMAppendMenuItemWithCommand(g_hPluginMenu, "Gather All Windows", s_cmdGatherWindows);
 
@@ -269,6 +443,14 @@ PLUGIN_API void XPluginStop(void) {
         XPLMUnregisterCommandHandler(s_cmdToggleShowcase, CommandHandlerCB, 1, nullptr);
         s_cmdToggleShowcase = nullptr;
     }
+    if (s_cmdToggleUserManual) {
+        XPLMUnregisterCommandHandler(s_cmdToggleUserManual, CommandHandlerCB, 1, nullptr);
+        s_cmdToggleUserManual = nullptr;
+    }
+    if (s_cmdToggleImGeeDemo) {
+        XPLMUnregisterCommandHandler(s_cmdToggleImGeeDemo, CommandHandlerCB, 1, nullptr);
+        s_cmdToggleImGeeDemo = nullptr;
+    }
 #endif
     if (s_cmdGatherWindows) {
         XPLMUnregisterCommandHandler(s_cmdGatherWindows, CommandHandlerCB, 1, nullptr);
@@ -280,6 +462,7 @@ PLUGIN_API void XPluginStop(void) {
     }
     s_lastDemoCheck = -1;
     s_lastShowcaseCheck = -1;
+    s_lastUserManualCheck = -1;
     cleanupAfterImgWindow();
 }
 
@@ -289,6 +472,10 @@ PLUGIN_API void XPluginDisable(void) {
         s_flMenuSync = nullptr;
         s_flMenuSyncActive = false;
     }
+#if defined(IMGEE_VERSION)
+    // Persist User Manual preferences before tearing down windows
+    SaveUserManualPrefs();
+#endif
     // Destroy all window object in order to properly clean up.
     // (Can't use ImgWindow::SafeDelete here as that would wait for a
     //  flight loop callback, which won't be delivered any longer.
@@ -297,6 +484,8 @@ PLUGIN_API void XPluginDisable(void) {
     s_pStarterWidget = nullptr;
 #if defined(IMGEE_VERSION)
     s_pShowcaseWidget = nullptr;
+    s_pUserManualWindow = nullptr;
+    s_pImGeeDemoWindow = nullptr;
 #endif
     UpdateMenuCheckmarks();
     
@@ -320,6 +509,7 @@ PLUGIN_API int XPluginEnable(void) {
     }
     s_lastDemoCheck = -1;
     s_lastShowcaseCheck = -1;
+    s_lastUserManualCheck = -1;
     
     // Create a first window
     if (!s_pStarterWidget) {
@@ -332,7 +522,7 @@ PLUGIN_API int XPluginEnable(void) {
     // Pre-create showcase window in hidden state so it's ready on-demand without mid-frame allocations
     if (!s_pShowcaseWidget) {
         ImGuiContext* prevContext = ImGui::GetCurrentContext();
-        s_pShowcaseWidget = std::make_shared<ImGeeShowcaseWidget>(680, 596);
+        s_pShowcaseWidget = std::make_shared<ImGeeShowcaseWidget>(780, 610);
         s_pShowcaseWidget->SetVisible(false);
         gWndList.push_back(s_pShowcaseWidget);
         if (prevContext) {
